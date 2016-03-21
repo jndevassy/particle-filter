@@ -36,7 +36,7 @@ static Vec3b computeColor(float fx, float fy)
     // relative lengths of color transitions:
     // these are chosen based on perceptual similarity
     // (e.g. one can distinguish more shades between red and yellow
-    //  than between yellow and green)
+    // than between yellow and green)
     const int RY = 15;
     const int YG = 6;
     const int GC = 4;
@@ -128,46 +128,43 @@ int ImgProcess::Initialize()
 {
     CvCapture *g_capture = cvCreateFileCapture(FS_INPUT_VID_FILE);
     int framecount = (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_COUNT );
-    Size fsize = Size(
-        (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_WIDTH),
-        (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_HEIGHT));
-
-    Mat mframe, mdiff, mfilt, mout, mbuf1, mbuf2, matout;
-    GpuMat gbuff, gframe, ggray, gprev, gdiff, gdiffprev, gkey, gdesc, gstatus,gbuf1,gbuf2;
+    Size framesize = Size((int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_WIDTH),
+                          (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_HEIGHT));
+    Size flowsize = Size(640,480);
+    Mat mframe,mout;
+    GpuMat gbuff,gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2,gstatus;
+    GpuMat d_flowx(flowsize,CV_32FC1);
+    GpuMat d_flowy(flowsize,CV_32FC1);
+    GpuMat prevpts(1,1000,CV_32FC2);
+    GpuMat nextpts(1,1000,CV_32FC2);
     gpu::PyrLKOpticalFlow lk;
 
     namedWindow("VideoOut",CV_WINDOW_AUTOSIZE);
+    namedWindow("OpticalFlow",CV_WINDOW_AUTOSIZE);
     while (1)
     {
         IplImage *pframe = cvQueryFrame(g_capture);
         if (!pframe) break;
-
+        //
         mframe = Mat(pframe);
         gframe.upload(mframe);
-        gpu::resize(gframe,gbuff,Size(640,480));
+        gpu::resize(gframe,gbuff,flowsize);
         gpu::cvtColor(gbuff,ggray,CV_RGB2GRAY);
         if (gprev.data == NULL) ggray.copyTo(gprev);
         gpu::subtract(gprev,ggray,gdiff);
-        Mat deKernel = getStructuringElement(MORPH_RECT, Size(5, 5));
+        Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
         gpu::morphologyEx(gdiff,gdiff,MORPH_OPEN,deKernel,gbuf1,gbuf2);
         if (gdiffprev.data == NULL) gdiff.copyTo(gdiffprev);
-
-        GpuMat d_frame0(gdiffprev);
-        GpuMat d_frame1(gdiff);
-        GpuMat d_flowx(ggray.size(), CV_32FC1);
-        GpuMat d_flowy(ggray.size(), CV_32FC1);
-        GpuMat prevpts(1,1000,CV_32FC2);
-        GpuMat nextpts(1,1000,CV_32FC2);
-
-        lk.winSize = Size(7, 7);
-        lk.dense(d_frame0, d_frame1, d_flowx, d_flowy);
-        //lk.sparse(d_frame0, d_frame1, prevpts, nextpts, gstatus);
-        showFlow("optflow", d_flowx, d_flowy);
+        //
+        lk.winSize = Size(7,7);
+        lk.dense(gdiffprev,gdiff,d_flowx,d_flowy);
+        //lk.sparse(gdiffprev,gdiff,prevpts,nextpts,gstatus);
+        showFlow("OpticalFlow",d_flowx,d_flowy);
         ggray.copyTo(gprev);
         gdiff.copyTo(gdiffprev);
         ggray.download(mout);
         imshow("VideoOut",mout);
-        
+        //        
         char c = cvWaitKey(1);
         if (c == 27) break;
     }
