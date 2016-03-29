@@ -24,6 +24,58 @@ ImgProcess::~ImgProcess()
 {
 }
 
+static void copyPrintTrackedPoints(vector<uchar>& vecPtsStatus,vector<Point2f>& vecNextPts,GpuMat& gprevpts)
+{
+    Mat prevmat(1,gprevpts.cols,CV_32FC2);
+    gprevpts.download(prevmat);
+    for (size_t i = 0; i < vecPtsStatus.size(); ++i) 
+        if (vecPtsStatus[i]) 
+        {
+            cout << "tracked[" << i << "]= " << vecNextPts[i] << endl;
+            prevmat.at<Vec2f>(0,i) = vecNextPts[i];
+        }
+    gprevpts.upload(prevmat);    
+}
+
+static void downloadFloat(const GpuMat& d_mat, vector<Point2f>& vec)
+{
+    vec.resize(d_mat.cols);
+    Mat mat(1, d_mat.cols, CV_32FC2, (void*)&vec[0]);
+    d_mat.download(mat);
+}
+
+static void downloadUChar(const GpuMat& d_mat, vector<uchar>& vec)
+{
+    vec.resize(d_mat.cols);
+    Mat mat(1, d_mat.cols, CV_8UC1, (void*)&vec[0]);
+    d_mat.download(mat);
+}
+
+static void drawSparseFlowArrows(Mat& frame, const vector<Point2f>& prevPts, const vector<Point2f>& nextPts, 
+                                 const vector<uchar>& status, Scalar line_color = Scalar(0, 0, 255))
+{
+    for (size_t i = 0; i < prevPts.size(); ++i)
+    {
+        if (status[i])
+        {
+            int line_thickness = 1;
+            Point p = prevPts[i];
+            Point q = nextPts[i];
+            double angle = atan2((double) p.y - q.y, (double) p.x - q.x);
+            double hypotenuse = sqrt( (double)(p.y - q.y)*(p.y - q.y) + (double)(p.x - q.x)*(p.x - q.x) );
+            if (hypotenuse < 1.0) continue;
+            q.x = (int) (p.x - 3 * hypotenuse * cos(angle));
+            q.y = (int) (p.y - 3 * hypotenuse * sin(angle));
+            line(frame, p, q, line_color, line_thickness);
+            p.x = (int) (q.x + 9 * cos(angle + CV_PI / 4));
+            p.y = (int) (q.y + 9 * sin(angle + CV_PI / 4));
+            line(frame, p, q, line_color, line_thickness);
+            p.x = (int) (q.x + 9 * cos(angle - CV_PI / 4));
+            p.y = (int) (q.y + 9 * sin(angle - CV_PI / 4));
+            line(frame, p, q, line_color, line_thickness);
+        }
+    }
+}
 
 inline bool isFlowCorrect(Point2f u)
 {
@@ -33,10 +85,6 @@ inline bool isFlowCorrect(Point2f u)
 static Vec3b computeColor(float fx, float fy)
 {
     static bool first = true;
-    // relative lengths of color transitions:
-    // these are chosen based on perceptual similarity
-    // (e.g. one can distinguish more shades between red and yellow
-    // than between yellow and green)
     const int RY = 15;
     const int YG = 6;
     const int GC = 4;
@@ -76,9 +124,9 @@ static Vec3b computeColor(float fx, float fy)
         const float col1 = colorWheel[k1][b] / 255.0f;
         float col = (1 - f) * col0 + f * col1;
         if (rad <= 1)
-            col = 1 - rad * (1 - col); // increase saturation with radius
+            col = 1 - rad * (1 - col);
         else
-            col *= .75; // out of range
+            col *= .75;
         pix[2 - b] = static_cast<uchar>(255.0 * col);
     }
     return pix;
@@ -88,7 +136,6 @@ static void drawOpticalFlow(const Mat_<float>& flowx, const Mat_<float>& flowy, 
 {
     dst.create(flowx.size(), CV_8UC3);
     dst.setTo(Scalar::all(0));
-    // determine motion range:
     float maxrad = maxmotion;
     if (maxmotion <= 0)
     {
@@ -115,7 +162,7 @@ static void drawOpticalFlow(const Mat_<float>& flowx, const Mat_<float>& flowy, 
     }
 }
 
-static void showFlow(const char* name, const GpuMat& d_flowx, const GpuMat& d_flowy)
+static void showDenseOpticalFlow(const char* name, const GpuMat& d_flowx, const GpuMat& d_flowy)
 {
     Mat flowx(d_flowx);
     Mat flowy(d_flowy);
@@ -127,20 +174,22 @@ static void showFlow(const char* name, const GpuMat& d_flowx, const GpuMat& d_fl
 int ImgProcess::Initialize()
 {
     CvCapture *g_capture = cvCreateFileCapture(FS_INPUT_VID_FILE);
-    int framecount = (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_COUNT );
+    int framenum = 0;
+    int maxframecount = (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_COUNT );
     Size framesize = Size((int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_WIDTH),
                           (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_HEIGHT));
-    Size flowsize = Size(640,480);
     Mat mframe,mout;
-    GpuMat gbuff,gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2,gstatus;
-    GpuMat d_flowx(flowsize,CV_32FC1);
-    GpuMat d_flowy(flowsize,CV_32FC1);
-    GpuMat prevpts(1,1000,CV_32FC2);
-    GpuMat nextpts(1,1000,CV_32FC2);
+    GpuMat gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2;
+    GpuMat d_flowx(framesize,CV_32FC1);
+    GpuMat d_flowy(framesize,CV_32FC1);
+    GpuMat gprevpts;
+    GpuMat gnextpts;
+    GpuMat gstatuspts(1,1,CV_8UC1);
     gpu::PyrLKOpticalFlow lk;
+    bool useSparseFlow = true;
 
-    namedWindow("VideoOut",CV_WINDOW_AUTOSIZE);
-    namedWindow("OpticalFlow",CV_WINDOW_AUTOSIZE);
+    namedWindow("OriginalVideo",CV_WINDOW_AUTOSIZE);
+    namedWindow("Results",CV_WINDOW_AUTOSIZE);
     while (1)
     {
         IplImage *pframe = cvQueryFrame(g_capture);
@@ -148,25 +197,49 @@ int ImgProcess::Initialize()
         //
         mframe = Mat(pframe);
         gframe.upload(mframe);
-        gpu::resize(gframe,gbuff,flowsize);
-        gpu::cvtColor(gbuff,ggray,CV_RGB2GRAY);
-        if (gprev.data == NULL) ggray.copyTo(gprev);
+        gpu::cvtColor(gframe,ggray,CV_RGB2GRAY);
+        if (framenum == 0) ggray.copyTo(gprev);
         gpu::subtract(gprev,ggray,gdiff);
         Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
         gpu::morphologyEx(gdiff,gdiff,MORPH_OPEN,deKernel,gbuf1,gbuf2);
-        if (gdiffprev.data == NULL) gdiff.copyTo(gdiffprev);
+        if (framenum == 0) gdiff.copyTo(gdiffprev);
         //
         lk.winSize = Size(7,7);
-        lk.dense(gdiffprev,gdiff,d_flowx,d_flowy);
-        //lk.sparse(gdiffprev,gdiff,prevpts,nextpts,gstatus);
-        showFlow("OpticalFlow",d_flowx,d_flowy);
+        if (!useSparseFlow)
+        {
+            lk.dense(gdiffprev,gdiff,d_flowx,d_flowy);
+            showDenseOpticalFlow("Results",d_flowx,d_flowy);
+            imshow("OriginalVideo",mframe);
+        }
+        else 
+        {
+            if (gprevpts.cols == 0)
+            {
+                GoodFeaturesToTrackDetector_GPU detector(10,0.01,0);
+                detector(gdiffprev,gprevpts);
+            }
+            lk.sparse(gdiffprev,gdiff,gprevpts,gnextpts,gstatuspts);
+            vector<Point2f> vecPrevPts(gprevpts.cols);
+            downloadFloat(gprevpts,vecPrevPts);
+            vector<Point2f> vecNextPts(gnextpts.cols);
+            downloadFloat(gnextpts,vecNextPts);
+            vector<uchar> vecPtsStatus(gstatuspts.cols);
+            downloadUChar(gstatuspts,vecPtsStatus);
+            drawSparseFlowArrows(mframe,vecPrevPts,vecNextPts,vecPtsStatus,Scalar(255,0,0));
+            imshow("Results",mframe);
+            cout << "framenum= " << framenum << endl;
+            cout << "prevpts count= " << gprevpts.cols << endl;
+            copyPrintTrackedPoints(vecPtsStatus,vecNextPts,gprevpts);
+        }
+        //
+        //shift current copies of data as the previous copies for next iteration
         ggray.copyTo(gprev);
-        gdiff.copyTo(gdiffprev);
-        ggray.download(mout);
-        imshow("VideoOut",mout);
+        gdiff.copyTo(gdiffprev);        
+        framenum++;
         //        
         char c = cvWaitKey(1);
         if (c == 27) break;
     }
     return 0;
 }
+
