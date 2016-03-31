@@ -178,7 +178,7 @@ int ImgProcess::Initialize()
     int maxframecount = (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_COUNT );
     Size framesize = Size((int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_WIDTH),
                           (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_HEIGHT));
-    Mat mframe,mout;
+    Mat mframe;
     GpuMat gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2;
     GpuMat d_flowx(framesize,CV_32FC1);
     GpuMat d_flowy(framesize,CV_32FC1);
@@ -215,7 +215,7 @@ int ImgProcess::Initialize()
         {
             if (gprevpts.cols == 0)
             {
-                GoodFeaturesToTrackDetector_GPU detector(10,0.01,0);
+                GoodFeaturesToTrackDetector_GPU detector(100,0.01,0);
                 detector(gdiffprev,gprevpts);
             }
             lk.sparse(gdiffprev,gdiff,gprevpts,gnextpts,gstatuspts);
