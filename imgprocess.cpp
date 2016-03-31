@@ -211,10 +211,11 @@ int ImgProcess::Initialize()
             showDenseOpticalFlow("Results",d_flowx,d_flowy);
             imshow("OriginalVideo",mframe);
         }
-        else 
+        else if (framenum > 0)
         {
             if (gprevpts.cols == 0)
             {
+                //first measurement
                 GoodFeaturesToTrackDetector_GPU detector(100,0.01,0);
                 detector(gdiffprev,gprevpts);
             }
