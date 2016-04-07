@@ -1,201 +1,245 @@
 #include "imgprocess.h"
 
-#include <opencv2/opencv.hpp>
-#include <opencv2/highgui/highgui.hpp>
-#include <opencv2/imgproc/imgproc.hpp>
-#include <opencv2/gpu/gpu.hpp>
-#include <opencv2/gpu/gpumat.hpp>
-#include "opencv2/core/core.hpp"
-#include "opencv2/features2d/features2d.hpp"
-#include "opencv2/opencv_modules.hpp"
-#include "opencv2/nonfree/gpu.hpp"
-
-using namespace std;
-using namespace cv;
-using namespace cv::gpu;
-
-ImgProcess::ImgProcess()
+PFilter::PFilter()
 {
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
+    MEASR_STD_DEV = 3.;
+    TRACK_OBJ_PTS = 100;
+    TRACK_RECT_DIM = 10;
+    ObjPosition.x = -1.; ObjPosition.y = -1.;
+    MOTION_STD_DEV = 10.;
+    MAX_PARTICLES = 100;
+    Particles = new Point3f[MAX_PARTICLES];
+    pyrlk.winSize = Size(7,7);
     gpu::setDevice(0);
 }
 
-ImgProcess::~ImgProcess()
+PFilter::~PFilter()
 {
+    delete [] Particles;
 }
 
-static void copyPrintTrackedPoints(vector<uchar>& vecPtsStatus,vector<Point2f>& vecNextPts,GpuMat& gprevpts)
+void PFilter::UploadFloatGpuMat(GpuMat& gmat,vector<Point2f>& vec)
 {
-    Mat prevmat(1,gprevpts.cols,CV_32FC2);
-    gprevpts.download(prevmat);
-    for (size_t i = 0; i < vecPtsStatus.size(); ++i) 
-        if (vecPtsStatus[i]) 
-        {
-            cout << "tracked[" << i << "]= " << vecNextPts[i] << endl;
-            prevmat.at<Vec2f>(0,i) = vecNextPts[i];
-        }
-    gprevpts.upload(prevmat);    
+    Mat mat(1,vec.size(),CV_32FC2,(void*)&vec[0]);
+    gmat.upload(mat); 
 }
 
-static void downloadFloat(const GpuMat& d_mat, vector<Point2f>& vec)
+void PFilter::UploadUCharGpuMat(GpuMat& gmat,vector<uchar>& vec)
+{
+    Mat mat(1,vec.size(),CV_8UC1,(void*)&vec[0]);
+    gmat.upload(mat); 
+}
+
+void PFilter::DownloadFloatGpuMat(const GpuMat& d_mat,vector<Point2f>& vec)
 {
     vec.resize(d_mat.cols);
     Mat mat(1, d_mat.cols, CV_32FC2, (void*)&vec[0]);
     d_mat.download(mat);
 }
 
-static void downloadUChar(const GpuMat& d_mat, vector<uchar>& vec)
+void PFilter::DownloadUCharGpuMat(const GpuMat& d_mat,vector<uchar>& vec)
 {
     vec.resize(d_mat.cols);
     Mat mat(1, d_mat.cols, CV_8UC1, (void*)&vec[0]);
     d_mat.download(mat);
 }
 
-static void drawSparseFlowArrows(Mat& frame, const vector<Point2f>& prevPts, const vector<Point2f>& nextPts, 
-                                 const vector<uchar>& status, Scalar line_color = Scalar(0, 0, 255))
+Point2f PFilter::ComputeCenterOfMass(vector<Point2f> &trkpoints)
 {
-    for (size_t i = 0; i < prevPts.size(); ++i)
+    float cx = 0.,cy = 0.;
+    int validpts = 0;
+    for (size_t i = 0;i < trkpoints.size();++i) 
     {
-        if (status[i])
+        cx += trkpoints[i].x; cy += trkpoints[i].y;
+        validpts++;
+    }
+    if (validpts == 0) validpts = 1;
+    cx = cx/validpts; cy = cy/validpts; 
+    Point2f center(cx,cy);
+    return center;   
+}
+
+Rect PFilter::GetInitialTrackingRect(Mat &mframe)
+{
+    //HOGDescriptor method
+    Rect rcandidate;
+    vector<Rect> found;
+    cv::HOGDescriptor hog;
+    hog.setSVMDetector(cv::HOGDescriptor::getDefaultPeopleDetector());
+    hog.detectMultiScale(mframe,found,0,Size(8,8),Size(32,32),1.05,2);
+    for(size_t i=0;i < found.size();i++)
+    {
+        rcandidate = found[i];
+        rectangle(mframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),3);
+    }
+    imshow("figures detected",mframe);
+    return rcandidate;
+}
+
+Rect PFilter::GetTrackingRectFromUpdatedObjPosition(Mat &mframe)
+{
+    float minx = ObjPosition.x - TRACK_RECT_DIM;
+    if (minx < 0) minx = 0;
+    float maxx = ObjPosition.x + TRACK_RECT_DIM;
+    if (maxx > mframe.cols) maxx = mframe.cols-1;
+    float miny = ObjPosition.y - TRACK_RECT_DIM;
+    if (miny < 0) miny = 0;
+    float maxy = ObjPosition.y + TRACK_RECT_DIM;
+    if (maxy > mframe.rows) maxy = mframe.rows-1;    
+    Rect rcandidate(minx,miny,maxx-minx,maxy-miny);
+    return rcandidate;
+}
+
+void PFilter::GetObjTrackPointsByRect(Mat &mframe,Rect trackingRect,vector<Point2f> &trkpoints)
+{
+    //getgoodfeaturestotrack
+    GoodFeaturesToTrackDetector_GPU detector(TRACK_OBJ_PTS,0.01,0);
+    Mat cropped = mframe(trackingRect);
+    GpuMat cropgmat;
+    cropgmat.upload(cropped);
+    detector(cropgmat,gprevpts);
+    DownloadFloatGpuMat(gprevpts,trkpoints);
+    //fix offset for trkpoints, since we cropped before getting trkpoints
+    for (size_t i = 0;i < TRACK_OBJ_PTS;++i) 
+    {
+        trkpoints[i].x += trackingRect.x;
+        trkpoints[i].y += trackingRect.y;
+    }    
+}
+
+void PFilter::InitializeParticlesAndObjPosition(vector<Point2f> &trkpoints)
+{
+    //init object position
+    ObjPosition = ComputeCenterOfMass(trkpoints);
+    //init particles using object position    
+    static std::random_device randdevice;
+    static std::mt19937 randgen(randdevice());
+    std::normal_distribution<> normDist(0,MEASR_STD_DEV); //mean=0,std_dev
+    for (int i = 0;i < MAX_PARTICLES;++i)
+    {
+        Particles[i].x = ObjPosition.x + normDist(randgen); 
+        Particles[i].y = ObjPosition.y + normDist(randgen);
+        Particles[i].z = 1./MAX_PARTICLES; //weight
+    }    
+}
+
+void PFilter::ForwardPredictParticles()
+{
+    //move particles forward from where they are now
+    static std::random_device randdevice;
+    static std::mt19937 randgen(randdevice());
+    std::normal_distribution<> normDist(0,MOTION_STD_DEV); //mean=0,std_dev
+    for (int i = 0;i < MAX_PARTICLES;++i)
+    {
+        Particles[i].x += normDist(randgen); 
+        Particles[i].y += normDist(randgen);
+        Particles[i].z = 1./MAX_PARTICLES; //weight
+    }
+}
+
+void PFilter::MeasureNewObjPoints(vector<Point2f> &trkpoints,vector<Point2f> &nextpoints,vector<uchar> &statuspts)
+{
+    //upload modified trkpoints
+    UploadFloatGpuMat(gprevpts,trkpoints);
+    //reset and upload status for trkpoints
+    statuspts.resize(TRACK_OBJ_PTS);
+    for (size_t i = 0;i < TRACK_OBJ_PTS;++i) 
+        statuspts[i] = 1;
+    UploadUCharGpuMat(gstatuspts,statuspts);
+    //track points
+    pyrlk.sparse(gdiffprev,gdiff,gprevpts,gnextpts,gstatuspts);
+    DownloadFloatGpuMat(gnextpts,nextpoints);
+    DownloadUCharGpuMat(gstatuspts,statuspts);    
+}
+
+float PFilter::WeighParticlesByNewObjPoints(vector<Point2f> &trkpoints,vector<Point2f> &nextpoints,vector<uchar> &statuspts)
+{
+    //copy tracked points over
+    for (size_t i = 0;i < statuspts.size();++i) 
+        if (statuspts[i]) trkpoints[i] = nextpoints[i];
+    //compute new center of mass of object from old and new track points
+    Point2f center = ComputeCenterOfMass(trkpoints);
+    //use this center of mass to weigh particles
+    float weightsum = 0.;
+    for (int i = 0;i < MAX_PARTICLES;++i)
+    {
+        float dx = center.x - Particles[i].x;
+        float dy = center.y - Particles[i].y;
+        float distance = sqrt(dx*dx + dy*dy) + 1.;
+        float weight = 1./distance;
+        Particles[i].z = weight;
+        weightsum += weight;
+    }
+    return weightsum;    
+}
+
+void PFilter::ResampleParticlesByWeight(float weightsum)
+{
+    static std::random_device randdevice;
+    static std::mt19937 randgen(randdevice());
+    std::uniform_real_distribution<> real_dist(0,1);
+    Point3f* newParticleSet = new Point3f[MAX_PARTICLES];
+    for (int i = 0;i < MAX_PARTICLES;++i)
+    {
+        float randthreshold = weightsum * real_dist(randgen);
+        float samplesum = 0.;
+        for (int samplefinder = 0; samplefinder < MAX_PARTICLES; ++samplefinder)
         {
-            int line_thickness = 1;
-            Point p = prevPts[i];
-            Point q = nextPts[i];
-            double angle = atan2((double) p.y - q.y, (double) p.x - q.x);
-            double hypotenuse = sqrt( (double)(p.y - q.y)*(p.y - q.y) + (double)(p.x - q.x)*(p.x - q.x) );
-            if (hypotenuse < 1.0) continue;
-            q.x = (int) (p.x - 3 * hypotenuse * cos(angle));
-            q.y = (int) (p.y - 3 * hypotenuse * sin(angle));
-            line(frame, p, q, line_color, line_thickness);
-            p.x = (int) (q.x + 9 * cos(angle + CV_PI / 4));
-            p.y = (int) (q.y + 9 * sin(angle + CV_PI / 4));
-            line(frame, p, q, line_color, line_thickness);
-            p.x = (int) (q.x + 9 * cos(angle - CV_PI / 4));
-            p.y = (int) (q.y + 9 * sin(angle - CV_PI / 4));
-            line(frame, p, q, line_color, line_thickness);
-        }
-    }
-}
-
-inline bool isFlowCorrect(Point2f u)
-{
-    return !cvIsNaN(u.x) && !cvIsNaN(u.y) && fabs(u.x) < 1e9 && fabs(u.y) < 1e9;
-}
-
-static Vec3b computeColor(float fx, float fy)
-{
-    static bool first = true;
-    const int RY = 15;
-    const int YG = 6;
-    const int GC = 4;
-    const int CB = 11;
-    const int BM = 13;
-    const int MR = 6;
-    const int NCOLS = RY + YG + GC + CB + BM + MR;
-    static Vec3i colorWheel[NCOLS];
-    if (first)
-    {
-        int k = 0;
-        for (int i = 0; i < RY; ++i, ++k)
-            colorWheel[k] = Vec3i(255, 255 * i / RY, 0);
-        for (int i = 0; i < YG; ++i, ++k)
-            colorWheel[k] = Vec3i(255 - 255 * i / YG, 255, 0);
-        for (int i = 0; i < GC; ++i, ++k)
-            colorWheel[k] = Vec3i(0, 255, 255 * i / GC);
-        for (int i = 0; i < CB; ++i, ++k)
-            colorWheel[k] = Vec3i(0, 255 - 255 * i / CB, 255);
-        for (int i = 0; i < BM; ++i, ++k)
-            colorWheel[k] = Vec3i(255 * i / BM, 0, 255);
-        for (int i = 0; i < MR; ++i, ++k)
-            colorWheel[k] = Vec3i(255, 0, 255 - 255 * i / MR);
-        first = false;
-    }
-    //
-    const float rad = sqrt(fx * fx + fy * fy);
-    const float a = atan2(-fy, -fx) / (float) CV_PI;
-    const float fk = (a + 1.0f) / 2.0f * (NCOLS - 1);
-    const int k0 = static_cast<int>(fk);
-    const int k1 = (k0 + 1) % NCOLS;
-    const float f = fk - k0;
-    Vec3b pix;
-    for (int b = 0; b < 3; b++)
-    {
-        const float col0 = colorWheel[k0][b] / 255.0f;
-        const float col1 = colorWheel[k1][b] / 255.0f;
-        float col = (1 - f) * col0 + f * col1;
-        if (rad <= 1)
-            col = 1 - rad * (1 - col);
-        else
-            col *= .75;
-        pix[2 - b] = static_cast<uchar>(255.0 * col);
-    }
-    return pix;
-}
-
-static void drawOpticalFlow(const Mat_<float>& flowx, const Mat_<float>& flowy, Mat& dst, float maxmotion = -1)
-{
-    dst.create(flowx.size(), CV_8UC3);
-    dst.setTo(Scalar::all(0));
-    float maxrad = maxmotion;
-    if (maxmotion <= 0)
-    {
-        maxrad = 1;
-        for (int y = 0; y < flowx.rows; ++y)
-        {
-            for (int x = 0; x < flowx.cols; ++x)
+            samplesum += Particles[samplefinder].z;//weight
+            if (samplesum >= randthreshold) //heavier particles are more likely to cause a threshold overflow
             {
-                Point2f u(flowx(y, x), flowy(y, x));
-                if (!isFlowCorrect(u))
-                    continue;
-                maxrad = max(maxrad, sqrt(u.x * u.x + u.y * u.y));
+                //copy location over --ie sample this particle
+                newParticleSet[i].x = Particles[samplefinder].x;
+                newParticleSet[i].y = Particles[samplefinder].y;
+                newParticleSet[i].z = 1./MAX_PARTICLES;//new weight
             }
         }
     }
-    for (int y = 0; y < flowx.rows; ++y)
+    //swap
+    delete [] Particles;
+    Particles = newParticleSet;    
+}
+
+Point2f PFilter::UpdateObjPositionFromHeavyParticles(Mat &mframe)
+{
+    //use heaviest particle as new object position
+    float weight = 0.;
+    int heaviest = -1;
+    for (int i = 0;i < MAX_PARTICLES;++i)
     {
-        for (int x = 0; x < flowx.cols; ++x)
+        if (Particles[i].z >= weight)
         {
-            Point2f u(flowx(y, x), flowy(y, x));
-            if (isFlowCorrect(u))
-                dst.at<Vec3b>(y, x) = computeColor(u.x / maxrad, u.y / maxrad);
+            weight = Particles[i].z; heaviest = i;
         }
+    }
+    //new obj position
+    if (heaviest != -1)
+    {
+        ObjPosition.x =  Particles[heaviest].x;
+        ObjPosition.y =  Particles[heaviest].y;
     }
 }
 
-static void showDenseOpticalFlow(const char* name, const GpuMat& d_flowx, const GpuMat& d_flowy)
+int PFilter::Run()
 {
-    Mat flowx(d_flowx);
-    Mat flowy(d_flowy);
-    Mat out;
-    drawOpticalFlow(flowx, flowy, out, 10);
-    imshow(name, out);
-}
-
-int ImgProcess::Initialize()
-{
+    vector<Point2f> trkpoints,nextpoints;
+    vector<uchar> statuspts;
     CvCapture *g_capture = cvCreateFileCapture(FS_INPUT_VID_FILE);
     int framenum = 0;
     int maxframecount = (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_COUNT );
     Size framesize = Size((int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_WIDTH),
                           (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_HEIGHT));
-    Mat mframe;
-    GpuMat gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2;
-    GpuMat d_flowx(framesize,CV_32FC1);
-    GpuMat d_flowy(framesize,CV_32FC1);
-    GpuMat gprevpts;
-    GpuMat gnextpts;
-    GpuMat gstatuspts(1,1,CV_8UC1);
-    gpu::PyrLKOpticalFlow lk;
-    bool useSparseFlow = true;
-
-    namedWindow("OriginalVideo",CV_WINDOW_AUTOSIZE);
     namedWindow("Results",CV_WINDOW_AUTOSIZE);
     while (1)
     {
+        cout << "framenum= " << framenum << endl;
         IplImage *pframe = cvQueryFrame(g_capture);
         if (!pframe) break;
         //
+
         mframe = Mat(pframe);
+        resize(mframe,mframe,Size(),0.5,0.5);
         gframe.upload(mframe);
         gpu::cvtColor(gframe,ggray,CV_RGB2GRAY);
         if (framenum == 0) ggray.copyTo(gprev);
@@ -204,34 +248,33 @@ int ImgProcess::Initialize()
         gpu::morphologyEx(gdiff,gdiff,MORPH_OPEN,deKernel,gbuf1,gbuf2);
         if (framenum == 0) gdiff.copyTo(gdiffprev);
         //
-        lk.winSize = Size(7,7);
-        if (!useSparseFlow)
+        Rect trackingRect;
+        if (framenum == 0)
         {
-            lk.dense(gdiffprev,gdiff,d_flowx,d_flowy);
-            showDenseOpticalFlow("Results",d_flowx,d_flowy);
-            imshow("OriginalVideo",mframe);
+            //find track points for object and init partciles and object position
+            trackingRect = GetInitialTrackingRect(mframe);
+            GetObjTrackPointsByRect(mframe,trackingRect,trkpoints);
+            InitializeParticlesAndObjPosition(trkpoints);
         }
-        else if (framenum > 0)
+        else
         {
-            if (gprevpts.cols == 0)
-            {
-                //first measurement
-                GoodFeaturesToTrackDetector_GPU detector(100,0.01,0);
-                detector(gdiffprev,gprevpts);
-            }
-            lk.sparse(gdiffprev,gdiff,gprevpts,gnextpts,gstatuspts);
-            vector<Point2f> vecPrevPts(gprevpts.cols);
-            downloadFloat(gprevpts,vecPrevPts);
-            vector<Point2f> vecNextPts(gnextpts.cols);
-            downloadFloat(gnextpts,vecNextPts);
-            vector<uchar> vecPtsStatus(gstatuspts.cols);
-            downloadUChar(gstatuspts,vecPtsStatus);
-            drawSparseFlowArrows(mframe,vecPrevPts,vecNextPts,vecPtsStatus,Scalar(255,0,0));
-            imshow("Results",mframe);
-            cout << "framenum= " << framenum << endl;
-            cout << "prevpts count= " << gprevpts.cols << endl;
-            copyPrintTrackedPoints(vecPtsStatus,vecNextPts,gprevpts);
+            //use existing partciles and current object position to find new track points for object
+            trackingRect = GetTrackingRectFromUpdatedObjPosition(mframe);
+            GetObjTrackPointsByRect(mframe,trackingRect,trkpoints);
         }
+        cout << "forward prediction..." << endl;
+        ForwardPredictParticles();
+        cout << "measurement step..." << endl;
+        MeasureNewObjPoints(trkpoints,nextpoints,statuspts);
+        cout << "weighting step..." << endl;
+        float weightsum = WeighParticlesByNewObjPoints(trkpoints,nextpoints,statuspts);
+        cout << "resampling step..." << endl;
+        ResampleParticlesByWeight(weightsum);
+        UpdateObjPositionFromHeavyParticles(mframe);
+        //
+        //display
+        circle(mframe,ObjPosition,10,Scalar(255,0,0),3);
+        imshow("Results",mframe);
         //
         //shift current copies of data as the previous copies for next iteration
         ggray.copyTo(gprev);

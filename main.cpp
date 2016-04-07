@@ -7,8 +7,8 @@ using namespace std;
 int main()
 {
     cout << "starting application..." << endl;
-    ImgProcess* pi = new ImgProcess();
-    pi->Initialize();
+    PFilter* pi = new PFilter();
+    pi->Run();
     cout << "done..." << endl;
     return 0;
 }
