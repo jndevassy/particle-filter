@@ -282,36 +282,21 @@ void PFilter::ResampleParticlesByWeight(float weightsum)
     static std::mt19937 randgen(randdevice());
     std::uniform_real_distribution<> real_dist(0,1);
     Point3f* newParticleSet = new Point3f[MAX_PARTICLES];
-    //find heaviest particle
-    int heaviest = FindHeaviestParticle();
-    if (heaviest != -1)
+    for (int i = 0;i < MAX_PARTICLES;++i)
     {
-        //sample/copy just the heaviest particle
-        for (int i = 0;i < MAX_PARTICLES;++i)
+        float randthreshold = weightsum * real_dist(randgen);
+        float samplesum = 0.;
+        for (int samplefinder = 0;samplefinder < MAX_PARTICLES;++samplefinder)
         {
-            newParticleSet[i].x = Particles[heaviest].x;
-            newParticleSet[i].y = Particles[heaviest].y;
-            newParticleSet[i].z = Particles[heaviest].z;
-            circle(mdisplayframe,Point2f(newParticleSet[i].x,newParticleSet[i].y),1,Scalar(0,0,255),1);
-        }
-    }
-    else
-    {
-        for (int i = 0;i < MAX_PARTICLES;++i)
-        {
-            float randthreshold = weightsum * real_dist(randgen);
-            float samplesum = 0.;
-            for (int samplefinder = 0;samplefinder < MAX_PARTICLES;++samplefinder)
+            samplesum += Particles[samplefinder].z;//weight
+            if (samplesum >= randthreshold) //heavier particles are more likely to cause a threshold overflow
             {
-                samplesum += Particles[samplefinder].z;//weight
-                if (samplesum >= randthreshold) //heavier particles are more likely to cause a threshold overflow
-                {
-                    //copy location over --ie sample this particle
-                    newParticleSet[i].x = Particles[samplefinder].x;
-                    newParticleSet[i].y = Particles[samplefinder].y;
-                    newParticleSet[i].z = Particles[samplefinder].z;
-                    circle(mdisplayframe,Point2f(newParticleSet[i].x,newParticleSet[i].y),1,Scalar(0,0,255),1);
-                }
+                //copy location over --ie sample this particle
+                newParticleSet[i].x = Particles[samplefinder].x;
+                newParticleSet[i].y = Particles[samplefinder].y;
+                newParticleSet[i].z = Particles[samplefinder].z;
+                circle(mdisplayframe,Point2f(newParticleSet[i].x,newParticleSet[i].y),1,Scalar(0,0,255),1);
+                break;
             }
         }
     }
@@ -356,15 +341,10 @@ int PFilter::Run()
         Rect trackingRect;
         if (framenum == 0)
         {
-            //find track points for object and init partciles and object position
             trackingRect = GetInitialHOGTrackingRect();
             InitializeParticlesAndObjPosition(trackingRect);
         }
-        else
-        {
-            //use existing partciles and current object position to find new track points for object
-            trackingRect = GetTrackingRectFromUpdatedObjPosition();
-        }
+        else trackingRect = GetTrackingRectFromUpdatedObjPosition();
         cout << "forward prediction..." << endl;
         ForwardPredictParticles();
         cout << "measurement step..." << endl;

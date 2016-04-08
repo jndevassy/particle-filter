@@ -29,7 +29,7 @@ public:
     Point2f ObjPosition;
     float MOTION_STD_DEV;
     int MAX_PARTICLES;
-    Point3f* Particles; //position (x,y) and z is the weight of the partcile
+    Point3f* Particles; //position (x,y) and z is the weight of the particle
     PFilter();
     ~PFilter();
     Rect GetInitialHOGTrackingRect();
