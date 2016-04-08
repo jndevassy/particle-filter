@@ -34,18 +34,18 @@ public:
     Point3f* Particles; //position (x,y) and z is the weight of the partcile
     PFilter();
     ~PFilter();
-    Rect GetInitialTrackingRect(Mat &mframe);
-    Rect GetTrackingRectFromUpdatedObjPosition(Mat &mframe);
-    void GetObjTrackPointsByRect(Mat &mframe,Rect trackingRect,vector<Point2f> &trkpoints);
+    Rect GetInitialTrackingRect(Mat &mframe,Mat &mdisplayframe);
+    Rect GetTrackingRectFromUpdatedObjPosition(Mat &mframe,Mat &mdisplayframe);
+    void GetObjTrackPointsByRect(Mat &mframe,Mat &mdisplayframe,Rect trackingRect,vector<Point2f> &trkpoints);
     void InitializeParticlesAndObjPosition(vector<Point2f> &trkpoints);
     void ForwardPredictParticles();
     void MeasureNewObjPoints(vector<Point2f> &trkpoints,vector<Point2f> &nextpoints,vector<uchar> &statuspts);
     float WeighParticlesByNewObjPoints(vector<Point2f> &trkpoints,vector<Point2f> &nextpoints,vector<uchar> &statuspts);
     void ResampleParticlesByWeight(float weightsum);
-    Point2f UpdateObjPositionFromHeavyParticles(Mat &mframe);
+    Point2f UpdateObjPositionFromHeavyParticles(Mat &mframe,Mat &mdisplayframe);
     int Run(void);
 private:
-    Mat mframe;
+    Mat mframe,mdisplayframe;
     GpuMat cropgmat,gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2;
     GpuMat gprevpts,gnextpts,gstatuspts;
     gpu::PyrLKOpticalFlow pyrlk;

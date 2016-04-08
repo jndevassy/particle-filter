@@ -62,7 +62,7 @@ Point2f PFilter::ComputeCenterOfMass(vector<Point2f> &trkpoints)
     return center;   
 }
 
-Rect PFilter::GetInitialTrackingRect(Mat &mframe)
+Rect PFilter::GetInitialTrackingRect(Mat &mframe,Mat &mdisplayframe)
 {
     //HOGDescriptor method
     Rect rcandidate(0,0,mframe.cols,mframe.rows);
@@ -94,11 +94,11 @@ Rect PFilter::GetInitialTrackingRect(Mat &mframe)
         }
         tries++;
     }
-    rectangle(mframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),3);
+    rectangle(mdisplayframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),3);
     return rcandidate;
 }
 
-Rect PFilter::GetTrackingRectFromUpdatedObjPosition(Mat &mframe)
+Rect PFilter::GetTrackingRectFromUpdatedObjPosition(Mat &mframe,Mat &mdisplayframe)
 {
     float minx = ObjPosition.x - TRACK_RECT_DIM;
     float maxx = ObjPosition.x + TRACK_RECT_DIM;
@@ -111,12 +111,12 @@ Rect PFilter::GetTrackingRectFromUpdatedObjPosition(Mat &mframe)
     if (rcandidate.height < 0) rcandidate.height = 0;
     if (rcandidate.x+rcandidate.width > mframe.cols) rcandidate.width=mframe.cols-rcandidate.x;
     if (rcandidate.y+rcandidate.height > mframe.rows) rcandidate.height=mframe.rows-rcandidate.y;
-    rectangle(mframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),3);
+    rectangle(mdisplayframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),3);
     cout << "GetTrackingRectFromUpdatedObjPosition..." << rcandidate << endl;
     return rcandidate;
 }
 
-void PFilter::GetObjTrackPointsByRect(Mat &mframe,Rect trackingRect,vector<Point2f> &trkpoints)
+void PFilter::GetObjTrackPointsByRect(Mat &mframe,Mat &mdisplayframe,Rect trackingRect,vector<Point2f> &trkpoints)
 {
     //getgoodfeaturestotrack
     GoodFeaturesToTrackDetector_GPU detector(TRACK_OBJ_PTS,0.01,0);
@@ -134,7 +134,7 @@ void PFilter::GetObjTrackPointsByRect(Mat &mframe,Rect trackingRect,vector<Point
     {
         trkpoints[i].x += trackingRect.x;
         trkpoints[i].y += trackingRect.y;
-        circle(mframe,trkpoints[i],2,Scalar(0,0,255),2);
+        circle(mdisplayframe,trkpoints[i],2,Scalar(0,0,255),2);
     }
     cout << "GetObjTrackPointsByRect 2..." << endl;
 }
@@ -237,7 +237,7 @@ void PFilter::ResampleParticlesByWeight(float weightsum)
     Particles = newParticleSet;    
 }
 
-Point2f PFilter::UpdateObjPositionFromHeavyParticles(Mat &mframe)
+Point2f PFilter::UpdateObjPositionFromHeavyParticles(Mat &mframe,Mat &mdisplayframe)
 {
     //use heaviest particle as new object position
     float weight = 0.;
@@ -256,6 +256,7 @@ Point2f PFilter::UpdateObjPositionFromHeavyParticles(Mat &mframe)
         ObjPosition.y =  Particles[heaviest].y;
         cout << "UpdateObjPositionFromHeavyParticles... heaviest weight=" << Particles[heaviest].z << endl;
         cout << "UpdateObjPositionFromHeavyParticles... " << ObjPosition << endl;
+        circle(mdisplayframe,ObjPosition,10,Scalar(255,0,0),3);
     }
 }
 
@@ -278,6 +279,7 @@ int PFilter::Run()
 
         mframe = Mat(pframe);
         resize(mframe,mframe,Size(),0.5,0.5);
+        mframe.copyTo(mdisplayframe);
         gframe.upload(mframe);
         gpu::cvtColor(gframe,ggray,CV_RGB2GRAY);
         if (framenum == 0) ggray.copyTo(gprev);
@@ -290,15 +292,15 @@ int PFilter::Run()
         if (framenum == 0)
         {
             //find track points for object and init partciles and object position
-            trackingRect = GetInitialTrackingRect(mframe);
-            GetObjTrackPointsByRect(mframe,trackingRect,trkpoints);
+            trackingRect = GetInitialTrackingRect(mframe,mdisplayframe);
+            GetObjTrackPointsByRect(mframe,mdisplayframe,trackingRect,trkpoints);
             InitializeParticlesAndObjPosition(trkpoints);
         }
         else
         {
             //use existing partciles and current object position to find new track points for object
-            trackingRect = GetTrackingRectFromUpdatedObjPosition(mframe);
-            GetObjTrackPointsByRect(mframe,trackingRect,trkpoints);
+            trackingRect = GetTrackingRectFromUpdatedObjPosition(mframe,mdisplayframe);
+            GetObjTrackPointsByRect(mframe,mdisplayframe,trackingRect,trkpoints);
         }
         cout << "forward prediction..." << endl;
         ForwardPredictParticles();
@@ -308,12 +310,10 @@ int PFilter::Run()
         float weightsum = WeighParticlesByNewObjPoints(trkpoints,nextpoints,statuspts);
         cout << "resampling step..." << endl;
         ResampleParticlesByWeight(weightsum);
-        UpdateObjPositionFromHeavyParticles(mframe);
+        UpdateObjPositionFromHeavyParticles(mframe,mdisplayframe);
         //
         //display
-        circle(mframe,ObjPosition,10,Scalar(255,0,0),3);
-        imshow("Results",mframe);
-        //
+        imshow("Results",mdisplayframe);
         //shift current copies of data as the previous copies for next iteration
         ggray.copyTo(gprev);
         gdiff.copyTo(gdiffprev);        
