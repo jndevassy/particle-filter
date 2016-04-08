@@ -25,8 +25,6 @@ class PFilter
 {
 public:
     const char *FS_INPUT_VID_FILE;
-    float MEASR_STD_DEV;
-    int TRACK_OBJ_PTS;
     int TRACK_RECT_DIM;
     Point2f ObjPosition;
     float MOTION_STD_DEV;
@@ -34,26 +32,21 @@ public:
     Point3f* Particles; //position (x,y) and z is the weight of the partcile
     PFilter();
     ~PFilter();
-    Rect GetInitialTrackingRect(Mat &mframe,Mat &mdisplayframe);
-    Rect GetTrackingRectFromUpdatedObjPosition(Mat &mframe,Mat &mdisplayframe);
-    void GetObjTrackPointsByRect(Mat &mframe,Mat &mdisplayframe,Rect trackingRect,vector<Point2f> &trkpoints);
-    void InitializeParticlesAndObjPosition(vector<Point2f> &trkpoints);
+    Rect GetInitialHOGTrackingRect();
+    Rect GetTrackingRectFromUpdatedObjPosition();
+    void InitializeParticlesAndObjPosition(Rect trackingRect);
     void ForwardPredictParticles();
-    void MeasureNewObjPoints(vector<Point2f> &trkpoints,vector<Point2f> &nextpoints,vector<uchar> &statuspts);
-    float WeighParticlesByNewObjPoints(vector<Point2f> &trkpoints,vector<Point2f> &nextpoints,vector<uchar> &statuspts);
+    Point2f MeasuredPosition(Rect trackingRect);
+    float WeighParticlesByMeasuredPosition(Point2f measuredPos);
     void ResampleParticlesByWeight(float weightsum);
-    Point2f UpdateObjPositionFromHeavyParticles(Mat &mframe,Mat &mdisplayframe);
+    Point2f UpdateObjPositionFromHeavyParticles();
     int Run(void);
 private:
+    Point2f GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV);
+    void FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect);
     Mat mframe,mdisplayframe;
-    GpuMat cropgmat,gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2;
-    GpuMat gprevpts,gnextpts,gstatuspts;
+    GpuMat gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2,gflowU,gflowV;
     gpu::PyrLKOpticalFlow pyrlk;
-    void UploadFloatGpuMat(GpuMat& gmat,vector<Point2f>& vec);
-    void UploadUCharGpuMat(GpuMat& gmat,vector<uchar>& vec);
-    void DownloadFloatGpuMat(const GpuMat& d_mat,vector<Point2f>& vec);
-    void DownloadUCharGpuMat(const GpuMat& d_mat,vector<uchar>& vec);
-    Point2f ComputeCenterOfMass(vector<Point2f> &trkpoints);
 };
 
 #endif // IMGPROCESS_H
