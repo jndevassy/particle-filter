@@ -46,7 +46,7 @@ public:
     int Run(void);
 private:
     Mat mframe;
-    GpuMat gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2;
+    GpuMat cropgmat,gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2;
     GpuMat gprevpts,gnextpts,gstatuspts;
     gpu::PyrLKOpticalFlow pyrlk;
     void UploadFloatGpuMat(GpuMat& gmat,vector<Point2f>& vec);

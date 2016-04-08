@@ -5,7 +5,7 @@ PFilter::PFilter()
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
     MEASR_STD_DEV = 3.;
     TRACK_OBJ_PTS = 100;
-    TRACK_RECT_DIM = 10;
+    TRACK_RECT_DIM = 50;
     ObjPosition.x = -1.; ObjPosition.y = -1.;
     MOTION_STD_DEV = 10.;
     MAX_PARTICLES = 100;
@@ -34,19 +34,20 @@ void PFilter::UploadUCharGpuMat(GpuMat& gmat,vector<uchar>& vec)
 void PFilter::DownloadFloatGpuMat(const GpuMat& d_mat,vector<Point2f>& vec)
 {
     vec.resize(d_mat.cols);
-    Mat mat(1, d_mat.cols, CV_32FC2, (void*)&vec[0]);
+    Mat mat(1,d_mat.cols,CV_32FC2,(void*)&vec[0]);
     d_mat.download(mat);
 }
 
 void PFilter::DownloadUCharGpuMat(const GpuMat& d_mat,vector<uchar>& vec)
 {
     vec.resize(d_mat.cols);
-    Mat mat(1, d_mat.cols, CV_8UC1, (void*)&vec[0]);
+    Mat mat(1,d_mat.cols,CV_8UC1,(void*)&vec[0]);
     d_mat.download(mat);
 }
 
 Point2f PFilter::ComputeCenterOfMass(vector<Point2f> &trkpoints)
 {
+    cout << "ComputeCenterOfMass 1..." << endl;
     float cx = 0.,cy = 0.;
     int validpts = 0;
     for (size_t i = 0;i < trkpoints.size();++i) 
@@ -57,37 +58,61 @@ Point2f PFilter::ComputeCenterOfMass(vector<Point2f> &trkpoints)
     if (validpts == 0) validpts = 1;
     cx = cx/validpts; cy = cy/validpts; 
     Point2f center(cx,cy);
+    cout << "ComputeCenterOfMass 2..." << endl;
     return center;   
 }
 
 Rect PFilter::GetInitialTrackingRect(Mat &mframe)
 {
     //HOGDescriptor method
-    Rect rcandidate;
+    Rect rcandidate(0,0,mframe.cols,mframe.rows);
+    Mat cropmframe;
     vector<Rect> found;
+    int tries = 0;
     cv::HOGDescriptor hog;
     hog.setSVMDetector(cv::HOGDescriptor::getDefaultPeopleDetector());
-    hog.detectMultiScale(mframe,found,0,Size(8,8),Size(32,32),1.05,2);
-    for(size_t i=0;i < found.size();i++)
+    while (tries < 10 && (rcandidate.width > 2*TRACK_RECT_DIM || rcandidate.height > 2*TRACK_RECT_DIM))
     {
-        rcandidate = found[i];
-        rectangle(mframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),3);
+        cropmframe = mframe(rcandidate);
+        hog.detectMultiScale(cropmframe,found,0,Size(8,8),Size(32,32),1.05,2);
+        cout << "GetInitialTrackingRect 1..." << endl;
+        for(size_t i=0;i < found.size();i++)
+        {
+            Rect temp = found[i];
+            //fix offsets since we use a cropped frame
+            temp.x += rcandidate.x;
+            temp.y += rcandidate.y;
+            if (temp.x < 0) temp.x = 0;
+            if (temp.y < 0) temp.y = 0;
+            if (temp.width < 0) temp.width = 0;
+            if (temp.height < 0) temp.height = 0;
+            if (temp.x+temp.width > mframe.cols) temp.width=mframe.cols-temp.x;
+            if (temp.y+temp.height > mframe.rows) temp.height=mframe.rows-temp.y;
+            rcandidate = temp;
+            cout << "GetInitialTrackingRect 2... tries=" << tries << " tracking rect=" << rcandidate << endl;
+            break;
+        }
+        tries++;
     }
-    imshow("figures detected",mframe);
+    rectangle(mframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),3);
     return rcandidate;
 }
 
 Rect PFilter::GetTrackingRectFromUpdatedObjPosition(Mat &mframe)
 {
     float minx = ObjPosition.x - TRACK_RECT_DIM;
-    if (minx < 0) minx = 0;
     float maxx = ObjPosition.x + TRACK_RECT_DIM;
-    if (maxx > mframe.cols) maxx = mframe.cols-1;
     float miny = ObjPosition.y - TRACK_RECT_DIM;
-    if (miny < 0) miny = 0;
     float maxy = ObjPosition.y + TRACK_RECT_DIM;
-    if (maxy > mframe.rows) maxy = mframe.rows-1;    
     Rect rcandidate(minx,miny,maxx-minx,maxy-miny);
+    if (rcandidate.x < 0) rcandidate.x = 0;
+    if (rcandidate.y < 0) rcandidate.y = 0;
+    if (rcandidate.width < 0) rcandidate.width = 0;
+    if (rcandidate.height < 0) rcandidate.height = 0;
+    if (rcandidate.x+rcandidate.width > mframe.cols) rcandidate.width=mframe.cols-rcandidate.x;
+    if (rcandidate.y+rcandidate.height > mframe.rows) rcandidate.height=mframe.rows-rcandidate.y;
+    rectangle(mframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),3);
+    cout << "GetTrackingRectFromUpdatedObjPosition..." << rcandidate << endl;
     return rcandidate;
 }
 
@@ -95,23 +120,30 @@ void PFilter::GetObjTrackPointsByRect(Mat &mframe,Rect trackingRect,vector<Point
 {
     //getgoodfeaturestotrack
     GoodFeaturesToTrackDetector_GPU detector(TRACK_OBJ_PTS,0.01,0);
+    cout << "GetObjTrackPointsByRect -3... mframe rows=" << mframe.rows << " cols=" << mframe.cols << endl;
+    cout << "GetObjTrackPointsByRect -2... rect x=" << trackingRect.x << " y=" << trackingRect.y << 
+            " width=" << trackingRect.width << " height=" << trackingRect.height << endl;
     Mat cropped = mframe(trackingRect);
-    GpuMat cropgmat;
+    cout << "GetObjTrackPointsByRect -1..." << cropped.rows << " " << cropped.cols << endl;
     cropgmat.upload(cropped);
     detector(cropgmat,gprevpts);
     DownloadFloatGpuMat(gprevpts,trkpoints);
+    cout << "GetObjTrackPointsByRect 1... no of trkpoints= " << trkpoints.size() << endl;
     //fix offset for trkpoints, since we cropped before getting trkpoints
-    for (size_t i = 0;i < TRACK_OBJ_PTS;++i) 
+    for (size_t i = 0;i < trkpoints.size();++i) 
     {
         trkpoints[i].x += trackingRect.x;
         trkpoints[i].y += trackingRect.y;
-    }    
+        circle(mframe,trkpoints[i],2,Scalar(0,0,255),2);
+    }
+    cout << "GetObjTrackPointsByRect 2..." << endl;
 }
 
 void PFilter::InitializeParticlesAndObjPosition(vector<Point2f> &trkpoints)
 {
     //init object position
     ObjPosition = ComputeCenterOfMass(trkpoints);
+    cout << "InitializeParticlesAndObjPosition 1..." << ObjPosition << endl;
     //init particles using object position    
     static std::random_device randdevice;
     static std::mt19937 randgen(randdevice());
@@ -122,6 +154,7 @@ void PFilter::InitializeParticlesAndObjPosition(vector<Point2f> &trkpoints)
         Particles[i].y = ObjPosition.y + normDist(randgen);
         Particles[i].z = 1./MAX_PARTICLES; //weight
     }    
+    cout << "InitializeParticlesAndObjPosition 2..." << endl;
 }
 
 void PFilter::ForwardPredictParticles()
@@ -156,18 +189,21 @@ void PFilter::MeasureNewObjPoints(vector<Point2f> &trkpoints,vector<Point2f> &ne
 float PFilter::WeighParticlesByNewObjPoints(vector<Point2f> &trkpoints,vector<Point2f> &nextpoints,vector<uchar> &statuspts)
 {
     //copy tracked points over
+    vector<Point2f> usabletrkpoints;
     for (size_t i = 0;i < statuspts.size();++i) 
-        if (statuspts[i]) trkpoints[i] = nextpoints[i];
-    //compute new center of mass of object from old and new track points
-    Point2f center = ComputeCenterOfMass(trkpoints);
+        if (statuspts[i]) usabletrkpoints.push_back(nextpoints[i]);
+    cout << "WeighParticlesByNewObjPoints... usabletrkpoints= " << usabletrkpoints.size() << endl;
+    //compute new center of mass of object from track points
+    Point2f center = (usabletrkpoints.size() > 0) ? ComputeCenterOfMass(usabletrkpoints) : ObjPosition;
+    cout << "WeighParticlesByNewObjPoints... new weighting center= " << center << endl;
     //use this center of mass to weigh particles
     float weightsum = 0.;
     for (int i = 0;i < MAX_PARTICLES;++i)
     {
         float dx = center.x - Particles[i].x;
         float dy = center.y - Particles[i].y;
-        float distance = sqrt(dx*dx + dy*dy) + 1.;
-        float weight = 1./distance;
+        float sqrdistance = dx*dx + dy*dy;
+        float weight = exp(-sqrdistance/(2*MOTION_STD_DEV))/sqrt(2*M_PI*MEASR_STD_DEV);
         Particles[i].z = weight;
         weightsum += weight;
     }
@@ -218,6 +254,8 @@ Point2f PFilter::UpdateObjPositionFromHeavyParticles(Mat &mframe)
     {
         ObjPosition.x =  Particles[heaviest].x;
         ObjPosition.y =  Particles[heaviest].y;
+        cout << "UpdateObjPositionFromHeavyParticles... heaviest weight=" << Particles[heaviest].z << endl;
+        cout << "UpdateObjPositionFromHeavyParticles... " << ObjPosition << endl;
     }
 }
 
@@ -231,7 +269,7 @@ int PFilter::Run()
     Size framesize = Size((int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_WIDTH),
                           (int)cvGetCaptureProperty(g_capture,CV_CAP_PROP_FRAME_HEIGHT));
     namedWindow("Results",CV_WINDOW_AUTOSIZE);
-    while (1)
+    while (framenum < 3)
     {
         cout << "framenum= " << framenum << endl;
         IplImage *pframe = cvQueryFrame(g_capture);
@@ -281,7 +319,7 @@ int PFilter::Run()
         gdiff.copyTo(gdiffprev);        
         framenum++;
         //        
-        char c = cvWaitKey(1);
+        char c = cvWaitKey(5000);
         if (c == 27) break;
     }
     return 0;
