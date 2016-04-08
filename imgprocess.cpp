@@ -165,6 +165,19 @@ void PFilter::FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect)
     }
 }
 
+int PFilter::FindHeaviestParticle()
+{
+    float maxweight = 0.;
+    int heaviest = -1;
+    for (int i = 0;i < MAX_PARTICLES;++i)
+        if (Particles[i].z >= maxweight)
+        {
+            maxweight = Particles[i].z; 
+            heaviest = i;
+        }
+    return heaviest;
+}
+
 Rect PFilter::GetInitialHOGTrackingRect()
 {
     //HOGDescriptor method
@@ -268,17 +281,9 @@ void PFilter::ResampleParticlesByWeight(float weightsum)
     static std::random_device randdevice;
     static std::mt19937 randgen(randdevice());
     std::uniform_real_distribution<> real_dist(0,1);
-    //find heaviest particle
-    float maxweight = 0.;
-    int heaviest = -1;
-    for (int i = 0;i < MAX_PARTICLES;++i)
-        if (Particles[i].z >= maxweight)
-        {
-            maxweight = Particles[i].z; 
-            heaviest = i;
-        }
-    //
     Point3f* newParticleSet = new Point3f[MAX_PARTICLES];
+    //find heaviest particle
+    int heaviest = FindHeaviestParticle();
     if (heaviest != -1)
     {
         //sample/copy just the heaviest particle
@@ -318,20 +323,13 @@ void PFilter::ResampleParticlesByWeight(float weightsum)
 Point2f PFilter::UpdateObjPositionFromHeavyParticles()
 {
     //use heaviest particle as new object position
-    float maxweight = 0.;
-    int heaviest = -1;
-    for (int i = 0;i < MAX_PARTICLES;++i)
-        if (Particles[i].z >= maxweight)
-        {
-            maxweight = Particles[i].z; 
-            heaviest = i;
-        }
+    int heaviest = FindHeaviestParticle();
     //new obj position
     if (heaviest != -1)
     {
         ObjPosition.x =  Particles[heaviest].x;
         ObjPosition.y =  Particles[heaviest].y;
-        cout << "UpdateObjPosition... heaviest weight=" << maxweight << " index=" << heaviest << endl;
+        cout << "UpdateObjPosition... heaviest weight=" << Particles[heaviest].z << " index=" << heaviest << endl;
         cout << "UpdateObjPosition... new ObjPosition=" << ObjPosition << endl;
         circle(mdisplayframe,ObjPosition,10,Scalar(0,0,255),3);
     }

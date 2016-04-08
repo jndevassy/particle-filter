@@ -44,6 +44,7 @@ public:
 private:
     Point2f GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV);
     void FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect);
+    int FindHeaviestParticle();
     Mat mframe,mdisplayframe;
     GpuMat gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2,gflowU,gflowV;
     gpu::PyrLKOpticalFlow pyrlk;
