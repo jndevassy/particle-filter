@@ -1,6 +1,9 @@
 #project binaries
 pltrk
 
+*.xml
+*.bmp
+
 *.~sql
 *.~pks
 *.~pkb

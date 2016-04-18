@@ -5,21 +5,66 @@ static inline bool IsValidFlow(Point2f flowvec)
     return !cvIsNaN(flowvec.x) && !cvIsNaN(flowvec.y) && fabs(flowvec.x) < 1e9 && fabs(flowvec.y) < 1e9;
 }
 
+static void MouseClickCallback(int event,int x,int y,int flags,void* userdata)
+{
+    if  (event == EVENT_LBUTTONDOWN) cout << "Left button position (" << x << ", " << y << ")" << endl;
+    else if (event == EVENT_RBUTTONDOWN) cout << "Right buttonposition (" << x << ", " << y << ")" << endl;
+    else if (event == EVENT_MBUTTONDOWN) cout << "Middle button position (" << x << ", " << y << ")" << endl;
+    //else if (event == EVENT_MOUSEMOVE) cout << "Mouse move position (" << x << ", " << y << ")" << endl;
+}
+
+static void ForTrainingSetupOnly(const string &windowname,const string &framefilename,Mat &calibframe)
+{
+    imwrite(framefilename,calibframe);
+    imshow(windowname,calibframe);
+    setMouseCallback(windowname,MouseClickCallback,NULL);
+    while (1) char c = cvWaitKey(1);
+    return;
+}
+
 PFilter::PFilter()
 {
+    PATH_ON_DISK = "/home/mit/projects/pltrk";
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
+    USE_OPT_FLOW = false;
+    FGND_CLASSFR_THRESH = 100;
     TRACK_RECT_DIM = 50;
     ObjPosition.x = -1.; ObjPosition.y = -1.;
     MOTION_STD_DEV = 10.;
     MAX_PARTICLES = 100;
+    SLEEP_BTWN_FRAMES = 1000;
     Particles = new Point3f[MAX_PARTICLES];
     pyrlk.winSize = Size(7,7);
+    pckcf = new CKClassifier(CKClassifier::MLP_TYPE,CKClassifier::TEXTURE_BY_COLOR);
     gpu::setDevice(0);
 }
 
 PFilter::~PFilter()
 {
     delete [] Particles;
+}
+
+void PFilter::TrainSegmentationClassifier(const string &pathOnDisk,Mat &calibframe)
+{
+    vector<Rect> backRegions,foreRegions,conflictRegions;
+    //
+    /*backRegions.push_back(Rect(Point(185,305),Point(508,676)));
+    backRegions.push_back(Rect(Point(747,278),Point(1109,682)));*/
+    backRegions.push_back(Rect(Point(528,96),Point(653,149)));
+    backRegions.push_back(Rect(Point(720,148),Point(837,401)));
+    backRegions.push_back(Rect(Point(155,189),Point(181,213)));
+    backRegions.push_back(Rect(Point(108,192),Point(215,250)));
+    //
+    /*foreRegions.push_back(Rect(Point(624,526),Point(639,579)));
+    foreRegions.push_back(Rect(Point(643,325),Point(652,370)));
+    foreRegions.push_back(Rect(Point(1190,310),Point(1210,341)));*/
+    foreRegions.push_back(Rect(Point(398,141),Point(418,161)));
+    foreRegions.push_back(Rect(Point(614,197),Point(625,231)));
+    foreRegions.push_back(Rect(Point(506,152),Point(520,165)));
+    foreRegions.push_back(Rect(Point(366,160),Point(381,178)));
+    foreRegions.push_back(Rect(Point(560,263),Point(576,288)));
+    //
+    pckcf->TrainClassifier(pathOnDisk,calibframe,backRegions,foreRegions,conflictRegions);
 }
 
 Point2f PFilter::GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV)
@@ -50,6 +95,29 @@ Point2f PFilter::GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV
         }
     }
     return maxflowpoint;
+}
+
+Point2f PFilter::GetForegroundCenterOfMass(Rect trackingRect,Mat &ForeMask)
+{
+    Point2f centerOfMass(0.,0.);
+    int forepoints = 0;
+    for (int yrow = 0;yrow < ForeMask.rows;++yrow)
+    {
+        for (int xcol = 0;xcol < ForeMask.cols;++xcol)
+        {
+            if (ForeMask.at<uchar>(yrow,xcol) < FGND_CLASSFR_THRESH)
+            {
+                //this pixel belongs to foreground
+                forepoints++;
+                centerOfMass.x += xcol + trackingRect.x;
+                centerOfMass.y += yrow + trackingRect.y;
+            }
+        }
+    }
+    if (forepoints == 0)
+        return Point2f(trackingRect.x + trackingRect.width/2.,trackingRect.y + trackingRect.height/2.);
+    else
+        return Point2f(centerOfMass.x/forepoints,centerOfMass.y/forepoints);
 }
 
 void PFilter::FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect)
@@ -93,33 +161,33 @@ int PFilter::FindHeaviestParticle()
     return heaviest;
 }
 
-Rect PFilter::GetInitialHOGTrackingRect()
+Rect PFilter::GetInitialHOGTrackingRect(Mat &trackFrame)
 {
     //HOGDescriptor method
     Rect rcandidate;
     vector<Rect> found;
     cv::HOGDescriptor hog;
     hog.setSVMDetector(cv::HOGDescriptor::getDefaultPeopleDetector());
-    hog.detectMultiScale(mframe,found,0,Size(8,8),Size(32,32),1.05,2);
+    hog.detectMultiScale(trackFrame,found,0,Size(8,8),Size(32,32),1.05,2);
     for(size_t i=0;i < found.size();i++)
     {
         rcandidate = found[i];
         break;
     }
-    FixTrackRectangleBounds(mframe,rcandidate);
+    FixTrackRectangleBounds(trackFrame,rcandidate);
     cout << "GetInitialTrackingRect... tracking rect=" << rcandidate << endl;
     rectangle(mdisplayframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),2);
     return rcandidate;
 }
 
-Rect PFilter::GetTrackingRectFromUpdatedObjPosition()
+Rect PFilter::GetTrackingRectFromUpdatedObjPosition(Mat &trackFrame)
 {
     float minx = ObjPosition.x - TRACK_RECT_DIM;
     float maxx = ObjPosition.x + TRACK_RECT_DIM;
     float miny = ObjPosition.y - TRACK_RECT_DIM;
     float maxy = ObjPosition.y + TRACK_RECT_DIM;
     Rect rcandidate(minx,miny,maxx-minx,maxy-miny);
-    FixTrackRectangleBounds(mframe,rcandidate);
+    FixTrackRectangleBounds(trackFrame,rcandidate);
     rectangle(mdisplayframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),2);
     cout << "GetTrackingRectFromUpdatedObjPosition... tracking rect=" << rcandidate << endl;
     return rcandidate;
@@ -154,24 +222,36 @@ void PFilter::ForwardPredictParticles()
     }
 }
 
-Point2f PFilter::MeasuredPosition(Rect trackingRect)
+Point2f PFilter::MeasuredPosition(Mat &trackFrame,Rect trackingRect)
 {
-    gframe.upload(mframe);
-    gpu::cvtColor(gframe,ggray,CV_RGB2GRAY);
-    if (gprev.data == 0) ggray.copyTo(gprev);
-    gpu::subtract(gprev,ggray,gdiff);
-    Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
-    gpu::morphologyEx(gdiff,gdiff,MORPH_OPEN,deKernel,gbuf1,gbuf2);
-    if (gdiffprev.data == 0) gdiff.copyTo(gdiffprev);
-    //find flow components
-    pyrlk.dense(gdiffprev,gdiff,gflowU,gflowV);
-    Point2f maxflowpoint = GetMaxFlowPoint(trackingRect,gflowU,gflowV);   
-    circle(mdisplayframe,maxflowpoint,10,Scalar(0,255,0),3);
-    cout << "MeasuredPosition... maxflowpoint=" << maxflowpoint << endl;
-    //shift current copies of data as the previous copy for next iteration
-    ggray.copyTo(gprev);
-    gdiff.copyTo(gdiffprev); 
-    return maxflowpoint;
+    Point2f measuredpos;
+    if (USE_OPT_FLOW)
+    {
+        gframe.upload(trackFrame);
+        gpu::cvtColor(gframe,ggray,CV_RGB2GRAY);
+        if (gprev.data == 0) ggray.copyTo(gprev);
+        gpu::subtract(gprev,ggray,gdiff);
+        Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
+        gpu::morphologyEx(gdiff,gdiff,MORPH_OPEN,deKernel,gbuf1,gbuf2);
+        if (gdiffprev.data == 0) gdiff.copyTo(gdiffprev);
+        //find flow components
+        pyrlk.dense(gdiffprev,gdiff,gflowU,gflowV);
+        measuredpos = GetMaxFlowPoint(trackingRect,gflowU,gflowV);   
+        //shift current copies of data as the previous copy for next iteration
+        ggray.copyTo(gprev);
+        gdiff.copyTo(gdiffprev);
+    }
+    else
+    {
+	    Mat MatMaskRef(trackingRect.height,trackingRect.width,CV_8UC1);
+	    Mat MatMultiMaskRef(trackingRect.height,trackingRect.width,CV_8UC3);
+        pckcf->RunClassifier(trackFrame,trackingRect,MatMaskRef,MatMultiMaskRef);
+        imshow("maskout",MatMaskRef);
+        measuredpos = GetForegroundCenterOfMass(trackingRect,MatMaskRef);
+    }
+    circle(mdisplayframe,measuredpos,10,Scalar(0,255,0),3);
+    cout << "MeasuredPosition..." << measuredpos << endl;
+    return measuredpos;
 }
 
 float PFilter::WeighParticlesByMeasuredPosition(Point2f measuredPos)
@@ -251,18 +331,19 @@ int PFilter::Run()
         mframe = Mat(pframe);
         resize(mframe,mframe,Size(),0.5,0.5);
         mframe.copyTo(mdisplayframe);
-        //
         Rect trackingRect;
         if (framenum == 0)
         {
-            trackingRect = GetInitialHOGTrackingRect();
+            //ForTrainingSetupOnly("Results","trainframe.bmp",mframe);
+            TrainSegmentationClassifier(PATH_ON_DISK,mframe);
+            trackingRect = GetInitialHOGTrackingRect(mframe);
             InitializeParticlesAndObjPosition(trackingRect);
         }
-        else trackingRect = GetTrackingRectFromUpdatedObjPosition();
+        else trackingRect = GetTrackingRectFromUpdatedObjPosition(mframe);
         cout << "forward prediction..." << endl;
         ForwardPredictParticles();
         cout << "measurement step..." << endl;
-        Point2f measuredPos = MeasuredPosition(trackingRect);
+        Point2f measuredPos = MeasuredPosition(mframe,trackingRect);
         cout << "weighting step..." << endl;
         float weightsum = WeighParticlesByMeasuredPosition(measuredPos);
         cout << "resampling step..." << endl;
@@ -272,7 +353,7 @@ int PFilter::Run()
         //display
         imshow("Results",mdisplayframe);       
         framenum++;
-        char c = cvWaitKey(1);
+        char c = cvWaitKey(SLEEP_BTWN_FRAMES);
         if (c == 27) break;
     }
     return 0;
