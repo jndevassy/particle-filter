@@ -27,7 +27,7 @@ class PFilter
 public:
     const char *PATH_ON_DISK;
     const char *FS_INPUT_VID_FILE;
-    bool USE_OPT_FLOW;
+    bool PRETRAINED_SEGMENT_CLASSFR;
     int FGND_CLASSFR_THRESH;
     int TRACK_RECT_DIM;
     Point2f ObjPosition;
@@ -48,8 +48,9 @@ public:
     Point2f UpdateObjPositionFromHeavyParticles();
     int Run(void);
 private:
-    Point2f GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV);
     Point2f GetForegroundCenterOfMass(Rect trackingRect,Mat &ForeMask);
+    Point2f GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV);
+    Point2f GetAvgForegroundFlowPoint(Rect trackingRect,Mat &ForeMask,GpuMat& gflowU,GpuMat& gflowV);
     void FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect);
     int FindHeaviestParticle();
     Mat mframe,mdisplayframe;

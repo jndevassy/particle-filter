@@ -28,6 +28,7 @@ public:
 	bool useDiagMode;
     TSegment(TSegment::CFR_TYPE cfrType,TSegment::FEATURE_TYPE featType);
 	~TSegment();
+    void LoadPretrainedModel(std::string pathOnDisk);
 	void TrainClassifier(std::string pathOnDisk, Mat &frame, 
 		                 vector<Rect> &backRegions, vector<Rect> &foreRegions, vector<Rect> &conflictRegions);
 	void LearnClassifier(std::string pathOnDisk, vector<TSegment::CKSample> &rgbsamples, void *preTrainedClassifier = nullptr);

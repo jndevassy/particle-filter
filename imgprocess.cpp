@@ -26,13 +26,13 @@ PFilter::PFilter()
 {
     PATH_ON_DISK = "/home/mit/projects/pltrk";
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
-    USE_OPT_FLOW = false;
+    PRETRAINED_SEGMENT_CLASSFR = false;
     FGND_CLASSFR_THRESH = 100;
     TRACK_RECT_DIM = 50;
     ObjPosition.x = -1.; ObjPosition.y = -1.;
     MOTION_STD_DEV = 10.;
     MAX_PARTICLES = 100;
-    SLEEP_BTWN_FRAMES = 1000;
+    SLEEP_BTWN_FRAMES = 1;
     Particles = new Point3f[MAX_PARTICLES];
     pyrlk.winSize = Size(7,7);
     pckcf = new TSegment(TSegment::MLP_TYPE,TSegment::TEXTURE_BY_COLOR);
@@ -46,25 +46,50 @@ PFilter::~PFilter()
 
 void PFilter::TrainSegmentationClassifier(const string &pathOnDisk,Mat &calibframe)
 {
-    vector<Rect> backRegions,foreRegions,conflictRegions;
-    //
-    /*backRegions.push_back(Rect(Point(185,305),Point(508,676)));
-    backRegions.push_back(Rect(Point(747,278),Point(1109,682)));*/
-    backRegions.push_back(Rect(Point(528,96),Point(653,149)));
-    backRegions.push_back(Rect(Point(720,148),Point(837,401)));
-    backRegions.push_back(Rect(Point(155,189),Point(181,213)));
-    backRegions.push_back(Rect(Point(108,192),Point(215,250)));
-    //
-    /*foreRegions.push_back(Rect(Point(624,526),Point(639,579)));
-    foreRegions.push_back(Rect(Point(643,325),Point(652,370)));
-    foreRegions.push_back(Rect(Point(1190,310),Point(1210,341)));*/
-    foreRegions.push_back(Rect(Point(398,141),Point(418,161)));
-    foreRegions.push_back(Rect(Point(614,197),Point(625,231)));
-    foreRegions.push_back(Rect(Point(506,152),Point(520,165)));
-    foreRegions.push_back(Rect(Point(366,160),Point(381,178)));
-    foreRegions.push_back(Rect(Point(560,263),Point(576,288)));
-    //
-    pckcf->TrainClassifier(pathOnDisk,calibframe,backRegions,foreRegions,conflictRegions);
+    if (PRETRAINED_SEGMENT_CLASSFR)
+        pckcf->LoadPretrainedModel(pathOnDisk);
+    else
+    {
+        vector<Rect> backRegions,foreRegions,conflictRegions;
+        if (FS_INPUT_VID_FILE == "/home/mit/Videos/IR-Clip-Short.mov")
+        {
+            //test-case video1 regions
+            backRegions.push_back(Rect(Point(528,96),Point(653,149)));
+            backRegions.push_back(Rect(Point(720,148),Point(837,401)));
+            backRegions.push_back(Rect(Point(155,189),Point(181,213)));
+            backRegions.push_back(Rect(Point(108,192),Point(215,250)));
+            //
+            foreRegions.push_back(Rect(Point(398,141),Point(418,161)));
+            foreRegions.push_back(Rect(Point(614,197),Point(625,231)));
+            foreRegions.push_back(Rect(Point(506,152),Point(520,165)));
+            foreRegions.push_back(Rect(Point(366,160),Point(381,178)));
+            foreRegions.push_back(Rect(Point(560,263),Point(576,288)));
+        }
+        pckcf->TrainClassifier(pathOnDisk,calibframe,backRegions,foreRegions,conflictRegions);
+    }
+}
+
+Point2f PFilter::GetForegroundCenterOfMass(Rect trackingRect,Mat &ForeMask)
+{
+    int forepoints = 0;
+    Point2f centerOfMass(0.,0.);
+    for (int yrow = 0;yrow < ForeMask.rows;++yrow)
+    {
+        for (int xcol = 0;xcol < ForeMask.cols;++xcol)
+        {
+            if (ForeMask.at<uchar>(yrow,xcol) < FGND_CLASSFR_THRESH)
+            {
+                //this pixel belongs to foreground
+                forepoints++;
+                centerOfMass.x += xcol + trackingRect.x;
+                centerOfMass.y += yrow + trackingRect.y;
+            }
+        }
+    }
+    if (forepoints == 0)
+        return Point2f(trackingRect.x + trackingRect.width/2.,trackingRect.y + trackingRect.height/2.);
+    else
+        return Point2f(centerOfMass.x/forepoints,centerOfMass.y/forepoints);
 }
 
 Point2f PFilter::GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV)
@@ -97,10 +122,11 @@ Point2f PFilter::GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV
     return maxflowpoint;
 }
 
-Point2f PFilter::GetForegroundCenterOfMass(Rect trackingRect,Mat &ForeMask)
-{
-    Point2f centerOfMass(0.,0.);
-    int forepoints = 0;
+Point2f PFilter::GetAvgForegroundFlowPoint(Rect trackingRect,Mat &ForeMask,GpuMat& gflowU,GpuMat& gflowV)
+{ 
+    float cumFlowWeight = 0.;
+    Point2f avgWeightedForeFP(0.,0.);
+    Mat matU(gflowU), matV(gflowV); //download component gpumats to cpu
     for (int yrow = 0;yrow < ForeMask.rows;++yrow)
     {
         for (int xcol = 0;xcol < ForeMask.cols;++xcol)
@@ -108,16 +134,23 @@ Point2f PFilter::GetForegroundCenterOfMass(Rect trackingRect,Mat &ForeMask)
             if (ForeMask.at<uchar>(yrow,xcol) < FGND_CLASSFR_THRESH)
             {
                 //this pixel belongs to foreground
-                forepoints++;
-                centerOfMass.x += xcol + trackingRect.x;
-                centerOfMass.y += yrow + trackingRect.y;
+                float ucomp = matU.at<float>(yrow + trackingRect.y,xcol + trackingRect.x);
+                float vcomp = matV.at<float>(yrow + trackingRect.y,xcol + trackingRect.x);
+                Point2f flowvector(ucomp,vcomp);
+                if (IsValidFlow(flowvector))
+                {
+                    float flowWeight = sqrt(flowvector.x * flowvector.x + flowvector.y * flowvector.y);
+                    cumFlowWeight += flowWeight;
+                    avgWeightedForeFP.x += (xcol + trackingRect.x)*flowWeight;
+                    avgWeightedForeFP.y += (yrow + trackingRect.y)*flowWeight;                    
+                }
             }
         }
     }
-    if (forepoints == 0)
-        return Point2f(trackingRect.x + trackingRect.width/2.,trackingRect.y + trackingRect.height/2.);
-    else
-        return Point2f(centerOfMass.x/forepoints,centerOfMass.y/forepoints);
+    if (cumFlowWeight == 0.) cumFlowWeight = 1.;
+    avgWeightedForeFP.x /= cumFlowWeight;
+    avgWeightedForeFP.y /= cumFlowWeight;
+    return avgWeightedForeFP;
 }
 
 void PFilter::FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect)
@@ -188,8 +221,8 @@ Rect PFilter::GetTrackingRectFromUpdatedObjPosition(Mat &trackFrame)
     float maxy = ObjPosition.y + TRACK_RECT_DIM;
     Rect rcandidate(minx,miny,maxx-minx,maxy-miny);
     FixTrackRectangleBounds(trackFrame,rcandidate);
-    rectangle(mdisplayframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),2);
     cout << "GetTrackingRectFromUpdatedObjPosition... tracking rect=" << rcandidate << endl;
+    rectangle(mdisplayframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),2);
     return rcandidate;
 }
 
@@ -225,32 +258,31 @@ void PFilter::ForwardPredictParticles()
 Point2f PFilter::MeasuredPosition(Mat &trackFrame,Rect trackingRect)
 {
     Point2f measuredpos;
-    if (USE_OPT_FLOW)
-    {
-        gframe.upload(trackFrame);
-        gpu::cvtColor(gframe,ggray,CV_RGB2GRAY);
-        if (gprev.data == 0) ggray.copyTo(gprev);
-        gpu::subtract(gprev,ggray,gdiff);
-        Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
-        gpu::morphologyEx(gdiff,gdiff,MORPH_OPEN,deKernel,gbuf1,gbuf2);
-        if (gdiffprev.data == 0) gdiff.copyTo(gdiffprev);
-        //find flow components
-        pyrlk.dense(gdiffprev,gdiff,gflowU,gflowV);
-        measuredpos = GetMaxFlowPoint(trackingRect,gflowU,gflowV);   
-        //shift current copies of data as the previous copy for next iteration
-        ggray.copyTo(gprev);
-        gdiff.copyTo(gdiffprev);
-    }
-    else
-    {
-	    Mat MatMaskRef(trackingRect.height,trackingRect.width,CV_8UC1);
-	    Mat MatMultiMaskRef(trackingRect.height,trackingRect.width,CV_8UC3);
-        pckcf->RunClassifier(trackFrame,trackingRect,MatMaskRef,MatMultiMaskRef);
-        imshow("maskout",MatMaskRef);
-        measuredpos = GetForegroundCenterOfMass(trackingRect,MatMaskRef);
-    }
-    circle(mdisplayframe,measuredpos,10,Scalar(0,255,0),3);
+    //find foreground pixel mask
+    Mat MatMaskRef(trackingRect.height,trackingRect.width,CV_8UC1);
+    Mat MatMultiMaskRef(trackingRect.height,trackingRect.width,CV_8UC3);
+    pckcf->RunClassifier(trackFrame,trackingRect,MatMaskRef,MatMultiMaskRef);
+    //measuredpos = GetForegroundCenterOfMass(trackingRect,MatMaskRef);
+    //
+    //find opt flow components
+    gframe.upload(trackFrame);
+    gpu::cvtColor(gframe,ggray,CV_RGB2GRAY);
+    if (gprev.data == 0) ggray.copyTo(gprev);
+    gpu::subtract(gprev,ggray,gdiff);
+    Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
+    gpu::morphologyEx(gdiff,gdiff,MORPH_OPEN,deKernel,gbuf1,gbuf2);
+    if (gdiffprev.data == 0) gdiff.copyTo(gdiffprev);
+    pyrlk.dense(gdiffprev,gdiff,gflowU,gflowV);
+    //measuredpos = GetMaxFlowPoint(trackingRect,gflowU,gflowV);   
+    measuredpos = GetAvgForegroundFlowPoint(trackingRect,MatMaskRef,gflowU,gflowV);
+    //
     cout << "MeasuredPosition..." << measuredpos << endl;
+    circle(mdisplayframe,measuredpos,10,Scalar(0,255,0),3);
+    imshow("maskout",MatMaskRef);
+    //
+    //shift current copies of data as the previous copy for next iteration
+    ggray.copyTo(gprev);
+    gdiff.copyTo(gdiffprev);
     return measuredpos;
 }
 

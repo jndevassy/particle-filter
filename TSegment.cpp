@@ -58,8 +58,36 @@ void TSegment::LogMessage(std::string filename, std::string message)
 	fclose(fp);
 }
 
+void TSegment::LoadPretrainedModel(std::string pathOnDisk)
+{
+	//pre-trained model deserialization from disk
+	ostringstream classfrpathname;
+	classfrpathname << pathOnDisk << "\\" << "tseg_model.xml";
+	void *pclassfr;
+	if (cfr_type == TSegment::MLP_TYPE)
+	{
+		CvANN_MLP *pMLP_temp = new CvANN_MLP();
+		pMLP_temp->load(classfrpathname.str().c_str(), "mlp");
+		pclassfr = pMLP_temp;
+	}
+	else if (cfr_type == TSegment::SVM_TYPE)
+	{
+		CvSVM *pSVM_temp = new CvSVM();
+		pSVM_temp->load(classfrpathname.str().c_str(), "svm");
+		pclassfr = pSVM_temp;
+	}
+	else if (cfr_type == TSegment::KNN_TYPE)
+	{
+		CvKNearest *pKNN_temp = new CvKNearest();
+		pKNN_temp->load(classfrpathname.str().c_str(), "knn");
+		pclassfr = pKNN_temp;
+	}
+	vector<TSegment::CKSample> samples;
+	TSegment::LearnClassifier(pathOnDisk,samples,pclassfr);
+}
+
 void TSegment::TrainClassifier(std::string pathOnDisk,Mat &frame,
-								   vector<Rect> &backRegions,vector<Rect> &foreRegions,vector<Rect> &conflictRegions)
+							   vector<Rect> &backRegions,vector<Rect> &foreRegions,vector<Rect> &conflictRegions)
 {
 	vector<TSegment::CKSample> samples;
 	for(std::vector<Rect>::iterator iregion = backRegions.begin(); iregion != backRegions.end(); ++iregion) 
@@ -173,7 +201,7 @@ void TSegment::LearnClassifier(std::string pathOnDisk,vector<TSegment::CKSample>
 		}
 		//serializer file
 		ostringstream classfrpathname;
-		classfrpathname << pathOnDisk << "//" << "tmp_ck_classifier.xml";
+		classfrpathname << pathOnDisk << "//" << "tseg_model.xml";
 		cv::FileStorage fs(classfrpathname.str().c_str(), cv::FileStorage::WRITE);
 		//train classifier
         cout << "training classifier..." << endl;
