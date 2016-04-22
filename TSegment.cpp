@@ -1,9 +1,9 @@
-#include "CKClassifier.h"
+#include "TSegment.h"
 
 using namespace std;
 using namespace cv;
 
-int CKClassifier::uniform_patterns[256] = 
+int TSegment::uniform_patterns[256] = 
 {   //all uniform patterns between 0 and 255, bin# 58 for all non-uniform patterns
 	0,1,2,3,4,58,5,6,7,58,58,58,8,58,9,10,11,58,58,58,58,58,58,58,12,58,58,58,13,58,
 	14,15,16,58,58,58,58,58,58,58,58,58,58,58,58,58,58,58,17,58,58,58,58,58,58,58,18,
@@ -17,8 +17,8 @@ int CKClassifier::uniform_patterns[256] =
 	58,58,58,50,51,52,58,53,54,55,56,57
 };
 
-void CKClassifier::Initialize(bool bfastquad, bool bcolortable, bool bdiagmode,
-                              CKClassifier::CFR_TYPE cfrType, CKClassifier::FEATURE_TYPE featType)
+void TSegment::Initialize(bool bfastquad, bool bcolortable, bool bdiagmode,
+                              TSegment::CFR_TYPE cfrType, TSegment::FEATURE_TYPE featType)
 {
 	useFastQuadMode = bfastquad;
 	useColorHashmap = bcolortable;
@@ -37,16 +37,16 @@ void CKClassifier::Initialize(bool bfastquad, bool bcolortable, bool bdiagmode,
 	pKNN = nullptr;
 }
 
-CKClassifier::CKClassifier(CKClassifier::CFR_TYPE cfrType,CKClassifier::FEATURE_TYPE featType)
+TSegment::TSegment(TSegment::CFR_TYPE cfrType,TSegment::FEATURE_TYPE featType)
 {
 	Initialize(true,true,false,cfrType,featType);
 }
 
-CKClassifier::~CKClassifier()
+TSegment::~TSegment()
 {
 }
 
-void CKClassifier::LogMessage(std::string filename, std::string message)
+void TSegment::LogMessage(std::string filename, std::string message)
 {
     time_t rawtime;
     time(&rawtime);
@@ -58,49 +58,49 @@ void CKClassifier::LogMessage(std::string filename, std::string message)
 	fclose(fp);
 }
 
-void CKClassifier::TrainClassifier(std::string pathOnDisk,Mat &frame,
+void TSegment::TrainClassifier(std::string pathOnDisk,Mat &frame,
 								   vector<Rect> &backRegions,vector<Rect> &foreRegions,vector<Rect> &conflictRegions)
 {
-	vector<CKClassifier::CKSample> samples;
+	vector<TSegment::CKSample> samples;
 	for(std::vector<Rect>::iterator iregion = backRegions.begin(); iregion != backRegions.end(); ++iregion) 
 	{
-		CKClassifier::CKSample sample;
+		TSegment::CKSample sample;
 		Rect region = (*iregion);
 		sample.Image = frame(region);
-		sample.Label = CKClassifier::BACKGROUND_LABEL;
+		sample.Label = TSegment::BACKGROUND_LABEL;
 		samples.push_back(sample);
 	}
 	for(std::vector<Rect>::iterator iregion = foreRegions.begin(); iregion != foreRegions.end(); ++iregion) 
 	{
-		CKClassifier::CKSample sample;
+		TSegment::CKSample sample;
 		Rect region = (*iregion);
 		sample.Image = frame(region);
-		sample.Label = CKClassifier::FOREGROUND_LABEL;
+		sample.Label = TSegment::FOREGROUND_LABEL;
 		samples.push_back(sample);
 	}
 	for(std::vector<Rect>::iterator iregion = conflictRegions.begin(); iregion != conflictRegions.end(); ++iregion) 
 	{
-		CKClassifier::CKSample sample;
+		TSegment::CKSample sample;
 		Rect region = (*iregion);
 		sample.Image = frame(region);
-		sample.Label = CKClassifier::CONFLICT_LABEL;
+		sample.Label = TSegment::CONFLICT_LABEL;
 		samples.push_back(sample);
 	}
-	CKClassifier::LearnClassifier(pathOnDisk,samples,nullptr);
+	TSegment::LearnClassifier(pathOnDisk,samples,nullptr);
 	samples.clear();
 }
 
-void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::CKSample> &rgbsamples,void *preTrainedClassifier)
+void TSegment::LearnClassifier(std::string pathOnDisk,vector<TSegment::CKSample> &rgbsamples,void *preTrainedClassifier)
 {
 	CvANN_MLP *pMLP_temp;
 	CvSVM *pSVM_temp;
 	CvKNearest *pKNN_temp;
 
-	if (cfr_type == CKClassifier::MLP_TYPE)
+	if (cfr_type == TSegment::MLP_TYPE)
 		pMLP_temp = new CvANN_MLP();
-	else if (cfr_type == CKClassifier::SVM_TYPE)
+	else if (cfr_type == TSegment::SVM_TYPE)
 		pSVM_temp = new CvSVM();
-	else if (cfr_type == CKClassifier::KNN_TYPE)
+	else if (cfr_type == TSegment::KNN_TYPE)
 		pKNN_temp = new CvKNearest();
 
 	int *pcolorLUT_temp = new int[TOTAL_COLORS];
@@ -127,14 +127,14 @@ void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::C
 		texture_rows = texture_rows < 0 ? 0 : texture_rows;
 		int texture_cols = (cols -2 -2*LBP_NBRHOOD);
 		texture_cols = texture_cols < 0 ? 0 : texture_cols;
-		if (feature_type == CKClassifier::COLOR_ONLY)
+		if (feature_type == TSegment::COLOR_ONLY)
 		{
 			height_noofsamples += rows * cols;
 		} 
-		else if (feature_type == CKClassifier::TEXTURE_ONLY || 
-				 feature_type == CKClassifier::COLOR_AND_TEXTURE ||
-				 feature_type == CKClassifier::TEXTURE_BY_COLOR ||
-				 feature_type == CKClassifier::COLOR_AND_LBP)
+		else if (feature_type == TSegment::TEXTURE_ONLY || 
+				 feature_type == TSegment::COLOR_AND_TEXTURE ||
+				 feature_type == TSegment::TEXTURE_BY_COLOR ||
+				 feature_type == TSegment::COLOR_AND_LBP)
 		{
 			height_noofsamples += texture_rows * texture_cols;
 		}
@@ -177,7 +177,7 @@ void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::C
 		cv::FileStorage fs(classfrpathname.str().c_str(), cv::FileStorage::WRITE);
 		//train classifier
         cout << "training classifier..." << endl;
-		if (cfr_type == CKClassifier::MLP_TYPE)
+		if (cfr_type == TSegment::MLP_TYPE)
 		{
 			CvANN_MLP_TrainParams mlp_params;
 			CvTermCriteria mlp_termcriteria;
@@ -198,7 +198,7 @@ void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::C
 			//
 			pMLP_temp->write(*fs, "mlp");
 		}
-		else if (cfr_type == CKClassifier::SVM_TYPE)
+		else if (cfr_type == TSegment::SVM_TYPE)
 		{
 			CvSVMParams params;
 			params.svm_type    = CvSVM::C_SVC;
@@ -207,7 +207,7 @@ void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::C
 			pSVM_temp->train(FeatureNormShuffled, LabelShuffled, Mat(), Mat(), params);
 			pSVM_temp->write(*fs, "svm");
 		}		 
-		else if (cfr_type == CKClassifier::KNN_TYPE)
+		else if (cfr_type == TSegment::KNN_TYPE)
 		{
 			pKNN_temp->train(FeatureNormShuffled,LabelShuffled,Mat(),false,knn_nbors,false);
 			pKNN_temp->write(*fs, "knn");
@@ -223,7 +223,7 @@ void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::C
 		}
 		pColorLookupTable = pcolorLUT_temp;
 		//
-		if (cfr_type == CKClassifier::MLP_TYPE)
+		if (cfr_type == TSegment::MLP_TYPE)
 		{
 			if (pMLP != nullptr) 
 			{
@@ -242,7 +242,7 @@ void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::C
 				pMLP = (CvANN_MLP*)preTrainedClassifier;
 			}
 		}
-		else if (cfr_type == CKClassifier::SVM_TYPE)
+		else if (cfr_type == TSegment::SVM_TYPE)
 		{
 			if (pSVM != nullptr) 
 			{
@@ -261,7 +261,7 @@ void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::C
 				pSVM = (CvSVM*)preTrainedClassifier;
 			}
 		}
-		else if (cfr_type == CKClassifier::KNN_TYPE)
+		else if (cfr_type == TSegment::KNN_TYPE)
 		{
 			if (pKNN != nullptr)
 			{
@@ -288,12 +288,12 @@ void CKClassifier::LearnClassifier(std::string pathOnDisk,vector<CKClassifier::C
 	cout << "trained new classifier" << endl;
 }
 
-void CKClassifier::CreateTrainingSetMatrices(int height_noofsamples, Mat &OutFeatureMat, Mat &OutLabelMat)
+void TSegment::CreateTrainingSetMatrices(int height_noofsamples, Mat &OutFeatureMat, Mat &OutLabelMat)
 {
 	//create trainingset matrices
-	if (feature_type == CKClassifier::COLOR_ONLY)
+	if (feature_type == TSegment::COLOR_ONLY)
 	{
-		if (CKClassifier::cfr_type == CKClassifier::MLP_TYPE)
+		if (TSegment::cfr_type == TSegment::MLP_TYPE)
 		{
 			mlp_layers.row(0) = cv::Scalar(3);
 			mlp_layers.row(1) = cv::Scalar(10);
@@ -307,12 +307,12 @@ void CKClassifier::CreateTrainingSetMatrices(int height_noofsamples, Mat &OutFea
 		}
 		OutFeatureMat = Mat::zeros(height_noofsamples,3,CV_32FC1); 
 	} 
-	else if (feature_type == CKClassifier::TEXTURE_ONLY)
+	else if (feature_type == TSegment::TEXTURE_ONLY)
 	{
 		//texture only features
-		if (CKClassifier::cfr_type == CKClassifier::MLP_TYPE)
+		if (TSegment::cfr_type == TSegment::MLP_TYPE)
 		{
-			mlp_layers.row(0) = cv::Scalar(CKClassifier::TOTAL_UNIFORM_PATTERNS);
+			mlp_layers.row(0) = cv::Scalar(TSegment::TOTAL_UNIFORM_PATTERNS);
 			mlp_layers.row(1) = cv::Scalar(10);
 			mlp_layers.row(2) = cv::Scalar(10);
 			mlp_layers.row(3) = cv::Scalar(3);
@@ -322,14 +322,14 @@ void CKClassifier::CreateTrainingSetMatrices(int height_noofsamples, Mat &OutFea
 		{
 			OutLabelMat = Mat::zeros(height_noofsamples,1,CV_32FC1);
 		}
-		OutFeatureMat = Mat::zeros(height_noofsamples,CKClassifier::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
+		OutFeatureMat = Mat::zeros(height_noofsamples,TSegment::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
 	}
-	else if (feature_type == CKClassifier::COLOR_AND_TEXTURE)
+	else if (feature_type == TSegment::COLOR_AND_TEXTURE)
 	{
 		//train on BOTH color + texture features
-		if (CKClassifier::cfr_type == CKClassifier::MLP_TYPE)
+		if (TSegment::cfr_type == TSegment::MLP_TYPE)
 		{
-			mlp_layers.row(0) = cv::Scalar(3+CKClassifier::TOTAL_UNIFORM_PATTERNS);
+			mlp_layers.row(0) = cv::Scalar(3+TSegment::TOTAL_UNIFORM_PATTERNS);
 			mlp_layers.row(1) = cv::Scalar(10);
 			mlp_layers.row(2) = cv::Scalar(10);
 			mlp_layers.row(3) = cv::Scalar(3);
@@ -339,14 +339,14 @@ void CKClassifier::CreateTrainingSetMatrices(int height_noofsamples, Mat &OutFea
 		{
 			OutLabelMat = Mat::zeros(height_noofsamples,1,CV_32FC1);
 		}
-		OutFeatureMat = Mat::zeros(height_noofsamples,3+CKClassifier::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
+		OutFeatureMat = Mat::zeros(height_noofsamples,3+TSegment::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
 	}
-	else if (feature_type == CKClassifier::TEXTURE_BY_COLOR)
+	else if (feature_type == TSegment::TEXTURE_BY_COLOR)
 	{
 		//train on texture features for each color channel and concat them
-		if (CKClassifier::cfr_type == CKClassifier::MLP_TYPE)
+		if (TSegment::cfr_type == TSegment::MLP_TYPE)
 		{
-			mlp_layers.row(0) = cv::Scalar(3*CKClassifier::TOTAL_UNIFORM_PATTERNS);
+			mlp_layers.row(0) = cv::Scalar(3*TSegment::TOTAL_UNIFORM_PATTERNS);
 			mlp_layers.row(1) = cv::Scalar(10);
 			mlp_layers.row(2) = cv::Scalar(10);
 			mlp_layers.row(3) = cv::Scalar(3);
@@ -356,11 +356,11 @@ void CKClassifier::CreateTrainingSetMatrices(int height_noofsamples, Mat &OutFea
 		{
 			OutLabelMat = Mat::zeros(height_noofsamples,1,CV_32FC1);
 		}
-		OutFeatureMat = Mat::zeros(height_noofsamples,3*CKClassifier::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
+		OutFeatureMat = Mat::zeros(height_noofsamples,3*TSegment::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
 	}
-	else if (feature_type == CKClassifier::COLOR_AND_LBP)
+	else if (feature_type == TSegment::COLOR_AND_LBP)
 	{
-		if (CKClassifier::cfr_type == CKClassifier::MLP_TYPE)
+		if (TSegment::cfr_type == TSegment::MLP_TYPE)
 		{
 			mlp_layers.row(0) = cv::Scalar(3+1);
 			mlp_layers.row(1) = cv::Scalar(10);
@@ -376,7 +376,7 @@ void CKClassifier::CreateTrainingSetMatrices(int height_noofsamples, Mat &OutFea
 	}
 }
 
-void CKClassifier::AssignTrainingColorLookupValues(Vec3b bgr, CKClassifier::SAMPLE_LABEL Label, float maskValue,int *pcolorLookup)
+void TSegment::AssignTrainingColorLookupValues(Vec3b bgr, TSegment::SAMPLE_LABEL Label, float maskValue,int *pcolorLookup)
 {
 	//loop for a cube around this color in the colorspace
 	unsigned int b = bgr[0]; unsigned int bstart = MAX(0,b-2); unsigned int bend = MIN(255,b+2);
@@ -415,9 +415,9 @@ void CKClassifier::AssignTrainingColorLookupValues(Vec3b bgr, CKClassifier::SAMP
 				else
 				{
 					//not found; make an entry
-					if (Label == CKClassifier::SAMPLE_LABEL::BACKGROUND_LABEL)
+					if (Label == TSegment::SAMPLE_LABEL::BACKGROUND_LABEL)
 						pcolorLookup[colormapkey] = (int)SAMPLE_LABEL::BACKGROUND_LABEL;
-					else if (Label == CKClassifier::SAMPLE_LABEL::FOREGROUND_LABEL)
+					else if (Label == TSegment::SAMPLE_LABEL::FOREGROUND_LABEL)
 						pcolorLookup[colormapkey] = (int)SAMPLE_LABEL::FOREGROUND_LABEL;
 				}
 			}
@@ -425,23 +425,23 @@ void CKClassifier::AssignTrainingColorLookupValues(Vec3b bgr, CKClassifier::SAMP
 	}
 }
 
-void CKClassifier::AssignTrainingLabel(Mat &LabelMat,int sample_index, CKClassifier::SAMPLE_LABEL Label)
+void TSegment::AssignTrainingLabel(Mat &LabelMat,int sample_index, TSegment::SAMPLE_LABEL Label)
 {
-	if (CKClassifier::cfr_type == CKClassifier::MLP_TYPE)
+	if (TSegment::cfr_type == TSegment::MLP_TYPE)
 	{
-		if (Label == CKClassifier::BACKGROUND_LABEL)
+		if (Label == TSegment::BACKGROUND_LABEL)
 		{
 			LabelMat.at<float>(sample_index,0) = 1;
 			LabelMat.at<float>(sample_index,1) = 0;
 			LabelMat.at<float>(sample_index,2) = 0;
 		}
-		else if (Label == CKClassifier::FOREGROUND_LABEL)
+		else if (Label == TSegment::FOREGROUND_LABEL)
 		{
 			LabelMat.at<float>(sample_index,0) = 0;
 			LabelMat.at<float>(sample_index,1) = 1;
 			LabelMat.at<float>(sample_index,2) = 0;
 		}
-		else if (Label == CKClassifier::CONFLICT_LABEL)
+		else if (Label == TSegment::CONFLICT_LABEL)
 		{
 			LabelMat.at<float>(sample_index,0) = 0;
 			LabelMat.at<float>(sample_index,1) = 0;
@@ -450,23 +450,23 @@ void CKClassifier::AssignTrainingLabel(Mat &LabelMat,int sample_index, CKClassif
 	}
 	else
 	{
-		if (Label == CKClassifier::BACKGROUND_LABEL)
+		if (Label == TSegment::BACKGROUND_LABEL)
 		{
 			LabelMat.at<float>(sample_index,0) = 1;
 		}
-		else if (Label == CKClassifier::FOREGROUND_LABEL)
+		else if (Label == TSegment::FOREGROUND_LABEL)
 		{
 			LabelMat.at<float>(sample_index,0) = 0;
 		}
-		else if (Label == CKClassifier::CONFLICT_LABEL)
+		else if (Label == TSegment::CONFLICT_LABEL)
 		{
 			LabelMat.at<float>(sample_index,0) = 0.5;
 		}
 	}
 }
 
-void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Vec3b bgr,Mat &LbpChannel0,Mat &LbpChannel1,Mat &LbpChannel2,
-										Mat &FeatureMat,int* psample_index,Mat& LabelMat,CKClassifier::SAMPLE_LABEL &Label,
+void TSegment::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Vec3b bgr,Mat &LbpChannel0,Mat &LbpChannel1,Mat &LbpChannel2,
+										Mat &FeatureMat,int* psample_index,Mat& LabelMat,TSegment::SAMPLE_LABEL &Label,
 										float* pcellresponse,int *pcolorLookup,bool &bSolvedbyLUT)
 {
 	int ymin = yrow-LBP_NBRHOOD;
@@ -498,9 +498,9 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 	{
 		(*psample_index)++;
 		currentSampleIndex = (*psample_index);
-		float trainingMaskValue = CKClassifier::DEFAULT_MASK_VALUE; //default mask value as a placeholder
-		if (Label == CKClassifier::SAMPLE_LABEL::BACKGROUND_LABEL) trainingMaskValue = 1.;
-		else if (Label == CKClassifier::SAMPLE_LABEL::FOREGROUND_LABEL) trainingMaskValue = 0.;
+		float trainingMaskValue = TSegment::DEFAULT_MASK_VALUE; //default mask value as a placeholder
+		if (Label == TSegment::SAMPLE_LABEL::BACKGROUND_LABEL) trainingMaskValue = 1.;
+		else if (Label == TSegment::SAMPLE_LABEL::FOREGROUND_LABEL) trainingMaskValue = 0.;
 		AssignTrainingColorLookupValues(bgr,Label,trainingMaskValue,pcolorLookup);
 		AssignTrainingLabel(LabelMat,currentSampleIndex,Label);
 	}
@@ -508,27 +508,27 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 	{
 		(*psample_index) = 0;
 		currentSampleIndex = (*psample_index);
-		if (feature_type == CKClassifier::COLOR_ONLY)
+		if (feature_type == TSegment::COLOR_ONLY)
 		{
 			FeatureMat = Mat::zeros(1,3,CV_32FC1);
 		}
-		else if (feature_type == CKClassifier::TEXTURE_ONLY)
+		else if (feature_type == TSegment::TEXTURE_ONLY)
 		{
-			FeatureMat = Mat::zeros(1,CKClassifier::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
+			FeatureMat = Mat::zeros(1,TSegment::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
 		}
-		else if (feature_type == CKClassifier::COLOR_AND_TEXTURE)
+		else if (feature_type == TSegment::COLOR_AND_TEXTURE)
 		{
-			FeatureMat = Mat::zeros(1,3+CKClassifier::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
+			FeatureMat = Mat::zeros(1,3+TSegment::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
 		}
-		else if (feature_type == CKClassifier::TEXTURE_BY_COLOR)
+		else if (feature_type == TSegment::TEXTURE_BY_COLOR)
 		{
-			FeatureMat = Mat::zeros(1,3*CKClassifier::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
+			FeatureMat = Mat::zeros(1,3*TSegment::TOTAL_UNIFORM_PATTERNS,CV_32FC1);
 		}
-		else if (feature_type == CKClassifier::COLOR_AND_LBP)
+		else if (feature_type == TSegment::COLOR_AND_LBP)
 		{
 			FeatureMat = Mat::zeros(1,3+1,CV_32FC1);
 		}
-		if (CKClassifier::cfr_type == CKClassifier::MLP_TYPE) 
+		if (TSegment::cfr_type == TSegment::MLP_TYPE) 
 		{
 			LabelMat = Mat::zeros(1,3,CV_32FC1);
 		}
@@ -551,11 +551,11 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 					(*pcellresponse) = maskValue;
 					LabelMat.at<float>(0,0) = maskValue;
 					if ((*pcellresponse) >= 0.6) 
-						Label = CKClassifier::SAMPLE_LABEL::BACKGROUND_LABEL;
+						Label = TSegment::SAMPLE_LABEL::BACKGROUND_LABEL;
 					else if ((*pcellresponse) <= 0.4)
-						Label = CKClassifier::SAMPLE_LABEL::FOREGROUND_LABEL;
+						Label = TSegment::SAMPLE_LABEL::FOREGROUND_LABEL;
 					else
-						Label = CKClassifier::SAMPLE_LABEL::CONFLICT_LABEL;
+						Label = TSegment::SAMPLE_LABEL::CONFLICT_LABEL;
 					bSolvedbyLUT = true;
 					return;		
 				}
@@ -575,13 +575,13 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 		}//if use of colorhashmap enabled
 	}
 	//
-	if (feature_type == CKClassifier::COLOR_ONLY) //color only
+	if (feature_type == TSegment::COLOR_ONLY) //color only
 	{
 		FeatureMat.at<float>(currentSampleIndex,0) = ((float)bgr[0])/COLOR_NORM;
 		FeatureMat.at<float>(currentSampleIndex,1) = ((float)bgr[1])/COLOR_NORM;
 		FeatureMat.at<float>(currentSampleIndex,2) = ((float)bgr[2])/COLOR_NORM;
 	}
-	else if (feature_type == CKClassifier::TEXTURE_ONLY)
+	else if (feature_type == TSegment::TEXTURE_ONLY)
 	{
 		lbprange = LbpChannel0(rowRange,colRange);	
 		lbphistogram<uchar>(lbprange,HistFeatures);
@@ -589,7 +589,7 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 		Mat section = FeatureMat.row(currentSampleIndex);
 		ScaledHistFeatures.row(0).copyTo(section);
 	}
-	else if (feature_type == CKClassifier::COLOR_AND_TEXTURE)
+	else if (feature_type == TSegment::COLOR_AND_TEXTURE)
 	{
 		FeatureMat.at<float>(currentSampleIndex,0) = ((float)bgr[0])/COLOR_NORM;
 		FeatureMat.at<float>(currentSampleIndex,1) = ((float)bgr[1])/COLOR_NORM;
@@ -597,33 +597,33 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 		lbprange = LbpChannel0(rowRange,colRange);	
 		lbphistogram<uchar>(lbprange,HistFeatures);
 		HistFeatures.convertTo(ScaledHistFeatures,CV_32FC1,1.0/LBP_HIST_NORM);
-		Mat section = FeatureMat.colRange(4,3+CKClassifier::TOTAL_UNIFORM_PATTERNS).row(currentSampleIndex);
+		Mat section = FeatureMat.colRange(4,3+TSegment::TOTAL_UNIFORM_PATTERNS).row(currentSampleIndex);
 		ScaledHistFeatures.row(0).copyTo(section);
 	}
-	else if (feature_type == CKClassifier::TEXTURE_BY_COLOR)
+	else if (feature_type == TSegment::TEXTURE_BY_COLOR)
 	{
 		//channel 0
 		lbprange = LbpChannel0(rowRange,colRange);
 		lbphistogram<uchar>(lbprange,HistFeatures);
 		HistFeatures.convertTo(ScaledHistFeatures,CV_32FC1,1.0/LBP_HIST_NORM,bgr[0]/COLOR_NORM);
-		Mat section1 = FeatureMat.colRange(0,CKClassifier::TOTAL_UNIFORM_PATTERNS).row(currentSampleIndex);
+		Mat section1 = FeatureMat.colRange(0,TSegment::TOTAL_UNIFORM_PATTERNS).row(currentSampleIndex);
 		ScaledHistFeatures.row(0).copyTo(section1);
 		//channel G
 		lbprange = LbpChannel1(rowRange,colRange);
 		lbphistogram<uchar>(lbprange,HistFeatures);
 		HistFeatures.convertTo(ScaledHistFeatures,CV_32FC1,1.0/LBP_HIST_NORM,bgr[1]/COLOR_NORM);
-		Mat section2 = FeatureMat.colRange(CKClassifier::TOTAL_UNIFORM_PATTERNS,
-										   2*CKClassifier::TOTAL_UNIFORM_PATTERNS).row(currentSampleIndex);
+		Mat section2 = FeatureMat.colRange(TSegment::TOTAL_UNIFORM_PATTERNS,
+										   2*TSegment::TOTAL_UNIFORM_PATTERNS).row(currentSampleIndex);
 		ScaledHistFeatures.row(0).copyTo(section2);
 		//channel R
 		lbprange = LbpChannel2(rowRange,colRange);
 		lbphistogram<uchar>(lbprange,HistFeatures);
 		HistFeatures.convertTo(ScaledHistFeatures,CV_32FC1,1.0/LBP_HIST_NORM,bgr[2]/COLOR_NORM);
-		Mat section3 = FeatureMat.colRange(2*CKClassifier::TOTAL_UNIFORM_PATTERNS,
-										   3*CKClassifier::TOTAL_UNIFORM_PATTERNS).row(currentSampleIndex);
+		Mat section3 = FeatureMat.colRange(2*TSegment::TOTAL_UNIFORM_PATTERNS,
+										   3*TSegment::TOTAL_UNIFORM_PATTERNS).row(currentSampleIndex);
 		ScaledHistFeatures.row(0).copyTo(section3);
 	}
-	else if (feature_type == CKClassifier::COLOR_AND_LBP)
+	else if (feature_type == TSegment::COLOR_AND_LBP)
 	{
 		FeatureMat.at<float>(currentSampleIndex,0) = ((float)bgr[0])/COLOR_NORM;
 		FeatureMat.at<float>(currentSampleIndex,1) = ((float)bgr[1])/COLOR_NORM;
@@ -633,7 +633,7 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 		int threshold = 2;
 		unsigned int histpattern = 0;
 		int bitcount = -1;
-		for (unsigned int i = 0; i < CKClassifier::TOTAL_UNIFORM_PATTERNS; i += 8)
+		for (unsigned int i = 0; i < TSegment::TOTAL_UNIFORM_PATTERNS; i += 8)
 		{
 			bitcount++;
 			int cumbincount = 0;
@@ -652,23 +652,23 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 		TestNorm = FeatureMat - cv::repeat(FMin,FeatureMat.rows,1);
 		TestNorm = TestNorm / (cv::repeat(FRange,FeatureMat.rows,1));
 		//predict 
-		if (cfr_type == CKClassifier::MLP_TYPE)
+		if (cfr_type == TSegment::MLP_TYPE)
 		{
 			pMLP->predict(TestNorm,LabelMat);
 			(*pcellresponse) = LabelMat.at<float>(0,0);
 		}
-		else if (cfr_type == CKClassifier::SVM_TYPE || cfr_type == CKClassifier::KNN_TYPE)
+		else if (cfr_type == TSegment::SVM_TYPE || cfr_type == TSegment::KNN_TYPE)
 		{
-			if (cfr_type == CKClassifier::SVM_TYPE) (*pcellresponse) = pSVM->predict(TestNorm);
-			if (cfr_type == CKClassifier::KNN_TYPE) (*pcellresponse) = pKNN->find_nearest(TestNorm,knn_nbors);
+			if (cfr_type == TSegment::SVM_TYPE) (*pcellresponse) = pSVM->predict(TestNorm);
+			if (cfr_type == TSegment::KNN_TYPE) (*pcellresponse) = pKNN->find_nearest(TestNorm,knn_nbors);
 			LabelMat.at<float>(0,0) = (*pcellresponse);
 		}
 		if ((*pcellresponse) >= 0.6) 
-			Label = CKClassifier::SAMPLE_LABEL::BACKGROUND_LABEL;
+			Label = TSegment::SAMPLE_LABEL::BACKGROUND_LABEL;
 		else if ((*pcellresponse) <= 0.4)
-			Label = CKClassifier::SAMPLE_LABEL::FOREGROUND_LABEL;
+			Label = TSegment::SAMPLE_LABEL::FOREGROUND_LABEL;
 		else
-			Label = CKClassifier::SAMPLE_LABEL::CONFLICT_LABEL;
+			Label = TSegment::SAMPLE_LABEL::CONFLICT_LABEL;
 		if (useColorHashmap && memoizeClassifierResult)
 		{
 			//memoize the result using the combined key for quick retrieval next time
@@ -685,7 +685,7 @@ void CKClassifier::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Ve
 	}
 }
 
-void CKClassifier::NormalizeFeatures(Mat &inFeatureMat,Mat &outFeatureNorm)
+void TSegment::NormalizeFeatures(Mat &inFeatureMat,Mat &outFeatureNorm)
 {
 	//feature normalization
 	FMin = Mat::zeros(1,inFeatureMat.cols,CV_32FC1);
@@ -699,21 +699,21 @@ void CKClassifier::NormalizeFeatures(Mat &inFeatureMat,Mat &outFeatureNorm)
 	outFeatureNorm = outFeatureNorm / (cv::repeat(FRange,inFeatureMat.rows,1));
 }
 
-void CKClassifier::ExtractTrainingFeatures(const Mat& color_sample,Mat& FeatureMat,int* psample_index,
-								   Mat& LabelMat,CKClassifier::SAMPLE_LABEL &Label,int *pcolorLookup)
+void TSegment::ExtractTrainingFeatures(const Mat& color_sample,Mat& FeatureMat,int* psample_index,
+								   Mat& LabelMat,TSegment::SAMPLE_LABEL &Label,int *pcolorLookup)
 {
 	vector<Mat> channels;
 	Mat LbpImage, LbpChannel1, LbpChannel2;
 	cv::split(color_sample,channels);
 	//
-	if (feature_type == CKClassifier::COLOR_ONLY || 
-		feature_type == CKClassifier::TEXTURE_ONLY || 
-		feature_type == CKClassifier::COLOR_AND_TEXTURE ||
-		feature_type == CKClassifier::COLOR_AND_LBP)
+	if (feature_type == TSegment::COLOR_ONLY || 
+		feature_type == TSegment::TEXTURE_ONLY || 
+		feature_type == TSegment::COLOR_AND_TEXTURE ||
+		feature_type == TSegment::COLOR_AND_LBP)
 	{
 		lbp<uchar>(channels[0],LbpImage);
 	}
-	else if (feature_type == CKClassifier::TEXTURE_BY_COLOR)
+	else if (feature_type == TSegment::TEXTURE_BY_COLOR)
 	{
 		lbp<uchar>(channels[0],LbpImage);
 		lbp<uchar>(channels[1],LbpChannel1);
@@ -733,7 +733,7 @@ void CKClassifier::ExtractTrainingFeatures(const Mat& color_sample,Mat& FeatureM
 	}
 }
 
-template <typename _Tp> void CKClassifier::lbp(const Mat& src, Mat& dst) 
+template <typename _Tp> void TSegment::lbp(const Mat& src, Mat& dst) 
 {
 	//row-y-i-height for point(y,x)
 	dst = Mat::zeros(src.rows-2, src.cols-2, CV_8UC1);
@@ -754,10 +754,10 @@ template <typename _Tp> void CKClassifier::lbp(const Mat& src, Mat& dst)
 	}
 }
 
-template <typename _Tp> void CKClassifier::lbphistogram(const Mat& srclbp, Mat& lbphist) 
+template <typename _Tp> void TSegment::lbphistogram(const Mat& srclbp, Mat& lbphist) 
 {
 	//row-y-i-height for point(y,x)
-	lbphist = Mat::zeros(1, CKClassifier::TOTAL_UNIFORM_PATTERNS, CV_32SC1);
+	lbphist = Mat::zeros(1, TSegment::TOTAL_UNIFORM_PATTERNS, CV_32SC1);
 	for(int i = 0; i < srclbp.rows; i++) {
 		for(int j = 0; j < srclbp.cols; j++) {
 			int bin_pattern = srclbp.at<_Tp>(i,j);
@@ -767,11 +767,11 @@ template <typename _Tp> void CKClassifier::lbphistogram(const Mat& srclbp, Mat& 
 	}
 }
 
-void CKClassifier::RunClassifier(Mat& YUVAImgIn, Rect Area, Mat& MaskOut, Mat& MultiMaskOut)
+void TSegment::RunClassifier(Mat& YUVAImgIn, Rect Area, Mat& MaskOut, Mat& MultiMaskOut)
 {
-	if ((cfr_type == CKClassifier::MLP_TYPE) && pMLP == nullptr ||
-		(cfr_type == CKClassifier::SVM_TYPE) && pSVM == nullptr ||
-		(cfr_type == CKClassifier::KNN_TYPE) && pKNN == nullptr ||
+	if ((cfr_type == TSegment::MLP_TYPE) && pMLP == nullptr ||
+		(cfr_type == TSegment::SVM_TYPE) && pSVM == nullptr ||
+		(cfr_type == TSegment::KNN_TYPE) && pKNN == nullptr ||
 		pColorLookupTable == nullptr)
 		return;
 	try
@@ -787,16 +787,16 @@ void CKClassifier::RunClassifier(Mat& YUVAImgIn, Rect Area, Mat& MaskOut, Mat& M
 		std::ostringstream logmessage;
 		cv::split(YUVAArea,channels);
 		//
-		if (feature_type == CKClassifier::COLOR_ONLY)
+		if (feature_type == TSegment::COLOR_ONLY)
 		{
 		}
-		else if (feature_type == CKClassifier::TEXTURE_ONLY || 
-				 feature_type == CKClassifier::COLOR_AND_TEXTURE ||
-				 feature_type == CKClassifier::COLOR_AND_LBP)
+		else if (feature_type == TSegment::TEXTURE_ONLY || 
+				 feature_type == TSegment::COLOR_AND_TEXTURE ||
+				 feature_type == TSegment::COLOR_AND_LBP)
 		{
 			lbp<uchar>(channels[0],GrayLBP);
 		}
-		else if (feature_type == CKClassifier::TEXTURE_BY_COLOR)
+		else if (feature_type == TSegment::TEXTURE_BY_COLOR)
 		{
 			lbp<uchar>(channels[0],GrayLBP);
 			lbp<uchar>(channels[1],LbpChannel1);
@@ -815,7 +815,7 @@ void CKClassifier::RunClassifier(Mat& YUVAImgIn, Rect Area, Mat& MaskOut, Mat& M
 				int sample_index = -1;
 				float cellresponse = 0;
 				Mat responseLabelMat;
-				CKClassifier::SAMPLE_LABEL responseLabel;
+				TSegment::SAMPLE_LABEL responseLabel;
 				Vec4b yuva = YUVAArea.at<Vec4b>(_yrow,_xcol);
 				Vec3b bgr;
 				bgr[0] = yuva[0];bgr[1] = yuva[1];bgr[2] = yuva[2];
@@ -859,11 +859,11 @@ void CKClassifier::RunClassifier(Mat& YUVAImgIn, Rect Area, Mat& MaskOut, Mat& M
 	cout << "run classfr done" << endl;
 }
 
-bool CKClassifier::IsClassifierValid()
+bool TSegment::IsClassifierValid()
 {
-	if ((cfr_type == CKClassifier::MLP_TYPE) && pMLP == nullptr ||
-		(cfr_type == CKClassifier::SVM_TYPE) && pSVM == nullptr ||
-		(cfr_type == CKClassifier::KNN_TYPE) && pKNN == nullptr ||
+	if ((cfr_type == TSegment::MLP_TYPE) && pMLP == nullptr ||
+		(cfr_type == TSegment::SVM_TYPE) && pSVM == nullptr ||
+		(cfr_type == TSegment::KNN_TYPE) && pKNN == nullptr ||
 		pColorLookupTable == nullptr)
 		return false;
 	else return true;

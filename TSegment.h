@@ -11,7 +11,7 @@
 using namespace std;
 using namespace cv;
 
-class CKClassifier
+class TSegment
 {
 public:
 	enum CFR_TYPE { SVM_TYPE=0, MLP_TYPE=1, KNN_TYPE=2 };
@@ -21,16 +21,16 @@ public:
 	typedef struct 
 	{
 		cv::Mat Image;
-		CKClassifier::SAMPLE_LABEL Label;
+		TSegment::SAMPLE_LABEL Label;
 	} CKSample;
 	bool useFastQuadMode;
 	bool useColorHashmap;
 	bool useDiagMode;
-    CKClassifier(CKClassifier::CFR_TYPE cfrType,CKClassifier::FEATURE_TYPE featType);
-	~CKClassifier();
+    TSegment(TSegment::CFR_TYPE cfrType,TSegment::FEATURE_TYPE featType);
+	~TSegment();
 	void TrainClassifier(std::string pathOnDisk, Mat &frame, 
 		                 vector<Rect> &backRegions, vector<Rect> &foreRegions, vector<Rect> &conflictRegions);
-	void LearnClassifier(std::string pathOnDisk, vector<CKClassifier::CKSample> &rgbsamples, void *preTrainedClassifier = nullptr);
+	void LearnClassifier(std::string pathOnDisk, vector<TSegment::CKSample> &rgbsamples, void *preTrainedClassifier = nullptr);
 	void RunClassifier(Mat& YUVAImgIn, Rect Area, Mat& MaskOut, Mat& MultiMaskOut);
 	bool IsClassifierValid();
 
@@ -44,8 +44,8 @@ private:
 	float COLOR_NORM;
 	float DEFAULT_MASK_VALUE;
 	int *pColorLookupTable;
-	std::map<std::string,CKClassifier::CKSample> BackgTrainingSet;
-	std::map<std::string,CKClassifier::CKSample> ForegTrainingSet;
+	std::map<std::string,TSegment::CKSample> BackgTrainingSet;
+	std::map<std::string,TSegment::CKSample> ForegTrainingSet;
 	CFR_TYPE cfr_type;
 	FEATURE_TYPE feature_type;
 	Mat FMin, FMax, FRange;
@@ -56,17 +56,17 @@ private:
 	CvKNearest *pKNN;
 	//
 	void Initialize(bool bfastquad, bool bcolortable, bool bdiagmode, 
-                    CKClassifier::CFR_TYPE cfrType, CKClassifier::FEATURE_TYPE featType);
+                    TSegment::CFR_TYPE cfrType, TSegment::FEATURE_TYPE featType);
 	void LogMessage(std::string filename, std::string message);
 	void CreateTrainingSetMatrices(int height_noofsamples, Mat &OutFeatureMat, Mat &OutLabelMat);
-	void AssignTrainingColorLookupValues(Vec3b bgr, CKClassifier::SAMPLE_LABEL Label, float maskValue,int *pcolorLookup);
-	void AssignTrainingLabel(Mat &LabelMat,int sample_index, CKClassifier::SAMPLE_LABEL Label);
+	void AssignTrainingColorLookupValues(Vec3b bgr, TSegment::SAMPLE_LABEL Label, float maskValue,int *pcolorLookup);
+	void AssignTrainingLabel(Mat &LabelMat,int sample_index, TSegment::SAMPLE_LABEL Label);
 	void BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Vec3b bgr,Mat &LbpChannel0,Mat &LbpChannel1,Mat &LbpChannel2,
-							  Mat &FeatureMat,int* psample_index,Mat& LabelMat,CKClassifier::SAMPLE_LABEL &Label,
+							  Mat &FeatureMat,int* psample_index,Mat& LabelMat,TSegment::SAMPLE_LABEL &Label,
 							  float* pcellresponse,int *pcolorLookup,bool &bSolvedbyLUT);
 	void NormalizeFeatures(Mat &inFeatureMat,Mat &outFeatureNorm);
 	void ExtractTrainingFeatures(const Mat& color_sample,Mat& FeatureMat,int* psample_index,
-								 Mat& LabelMat,CKClassifier::SAMPLE_LABEL &Label,int *pcolorLookup);
+								 Mat& LabelMat,TSegment::SAMPLE_LABEL &Label,int *pcolorLookup);
 	template <typename _Tp> static void lbp(const Mat& src, Mat& dst);
 	template <typename _Tp> static void lbphistogram(const Mat& srclbp, Mat& lbphist);
 

@@ -16,7 +16,7 @@
 #include "opencv2/features2d/features2d.hpp"
 #include "opencv2/opencv_modules.hpp"
 #include "opencv2/nonfree/gpu.hpp"
-#include "CKClassifier.h"
+#include "TSegment.h"
 
 using namespace std;
 using namespace cv;
@@ -55,7 +55,7 @@ private:
     Mat mframe,mdisplayframe;
     GpuMat gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2,gflowU,gflowV;
     gpu::PyrLKOpticalFlow pyrlk;
-    CKClassifier *pckcf;
+    TSegment *pckcf;
 };
 
 #endif // IMGPROCESS_H

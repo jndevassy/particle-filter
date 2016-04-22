@@ -35,7 +35,7 @@ PFilter::PFilter()
     SLEEP_BTWN_FRAMES = 1000;
     Particles = new Point3f[MAX_PARTICLES];
     pyrlk.winSize = Size(7,7);
-    pckcf = new CKClassifier(CKClassifier::MLP_TYPE,CKClassifier::TEXTURE_BY_COLOR);
+    pckcf = new TSegment(TSegment::MLP_TYPE,TSegment::TEXTURE_BY_COLOR);
     gpu::setDevice(0);
 }
 

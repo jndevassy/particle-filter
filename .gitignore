@@ -30,7 +30,6 @@ pltrk
 *.eps
 
 #cmake files
-CMakeLists.txt
 CMakeCache.txt
 CMakeFiles
 CMakeScripts
