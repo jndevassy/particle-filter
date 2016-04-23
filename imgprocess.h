@@ -48,15 +48,15 @@ public:
     Point2f UpdateObjPositionFromHeavyParticles();
     int Run(void);
 private:
-    Point2f GetForegroundCenterOfMass(Rect trackingRect,Mat &ForeMask);
-    Point2f GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV);
-    Point2f GetAvgForegroundFlowPoint(Rect trackingRect,Mat &ForeMask,GpuMat& gflowU,GpuMat& gflowV);
-    void FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect);
-    int FindHeaviestParticle();
     Mat mframe,mdisplayframe;
     GpuMat gframe,ggray,gprev,gdiff,gdiffprev,gbuf1,gbuf2,gflowU,gflowV;
     gpu::PyrLKOpticalFlow pyrlk;
     TSegment *pckcf;
+    void FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect);
+    Point2f GetForegroundCenterOfMass(Rect trackingRect,Mat &ForeMask);
+    Point2f GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV);
+    Point2f GetAvgForegroundFlowPoint(Rect trackingRect,Mat &ForeMask,GpuMat& gflowU,GpuMat& gflowV);
+    int FindHeaviestParticle();
 };
 
 #endif // IMGPROCESS_H

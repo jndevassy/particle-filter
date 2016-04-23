@@ -62,7 +62,7 @@ void TSegment::LoadPretrainedModel(std::string pathOnDisk)
 {
 	//pre-trained model deserialization from disk
 	ostringstream classfrpathname;
-	classfrpathname << pathOnDisk << "\\" << "tseg_model.xml";
+	classfrpathname << pathOnDisk << "//" << "tseg_model.xml";
 	void *pclassfr;
 	if (cfr_type == TSegment::MLP_TYPE)
 	{
@@ -185,8 +185,9 @@ void TSegment::LearnClassifier(std::string pathOnDisk,vector<TSegment::CKSample>
 	if (preTrainedClassifier == nullptr)
 	{
 		//we are training a new MLP; normalize samples, train and serialize this new MLP
-		Mat FeatureNorm;
-		NormalizeFeatures(FeatureMat,FeatureNorm);
+		/*Mat FeatureNorm;
+		NormalizeFeatures(FeatureMat,FeatureNorm);*/
+        Mat FeatureNorm = FeatureMat;
 		//randomly shuffle the tranining feature vector rows
 		vector <int> randomRows;
 		for (int rowval = 0; rowval < FeatureNorm.rows; rowval++) 
@@ -676,9 +677,10 @@ void TSegment::BuildAndTestFeatures(bool IsTrainingMode,int yrow,int xcol,Vec3b 
 	if (!IsTrainingMode)
 	{
 		//feature norm
-		Mat TestNorm = Mat::zeros(FeatureMat.rows, FeatureMat.cols, CV_32FC1);
+		/*Mat TestNorm = Mat::zeros(FeatureMat.rows, FeatureMat.cols, CV_32FC1);
 		TestNorm = FeatureMat - cv::repeat(FMin,FeatureMat.rows,1);
-		TestNorm = TestNorm / (cv::repeat(FRange,FeatureMat.rows,1));
+		TestNorm = TestNorm / (cv::repeat(FRange,FeatureMat.rows,1));*/
+        Mat TestNorm = FeatureMat;
 		//predict 
 		if (cfr_type == TSegment::MLP_TYPE)
 		{

@@ -26,8 +26,8 @@ PFilter::PFilter()
 {
     PATH_ON_DISK = "/home/mit/projects/pltrk";
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
-    PRETRAINED_SEGMENT_CLASSFR = false;
-    FGND_CLASSFR_THRESH = 100;
+    PRETRAINED_SEGMENT_CLASSFR = true;
+    FGND_CLASSFR_THRESH = 127;
     TRACK_RECT_DIM = 50;
     ObjPosition.x = -1.; ObjPosition.y = -1.;
     MOTION_STD_DEV = 10.;
@@ -44,28 +44,31 @@ PFilter::~PFilter()
     delete [] Particles;
 }
 
-void PFilter::TrainSegmentationClassifier(const string &pathOnDisk,Mat &calibframe)
+void PFilter::FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect)
 {
-    if (PRETRAINED_SEGMENT_CLASSFR)
-        pckcf->LoadPretrainedModel(pathOnDisk);
+    if (trackingRect.x < 0) trackingRect.x = 0;
+    if (trackingRect.y < 0) trackingRect.y = 0;
+    if (trackingRect.width < 0) trackingRect.width = 0;
+    if (trackingRect.height < 0) trackingRect.height = 0;
+    if (trackingRect.x+trackingRect.width > mframe.cols) trackingRect.width=mframe.cols-trackingRect.x;
+    if (trackingRect.y+trackingRect.height > mframe.rows) trackingRect.height=mframe.rows-trackingRect.y;
+    if (trackingRect.width >= 2*TRACK_RECT_DIM)
+    {
+        trackingRect.width = 2*TRACK_RECT_DIM;
+    }
     else
     {
-        vector<Rect> backRegions,foreRegions,conflictRegions;
-        if (FS_INPUT_VID_FILE == "/home/mit/Videos/IR-Clip-Short.mov")
-        {
-            //test-case video1 regions
-            backRegions.push_back(Rect(Point(528,96),Point(653,149)));
-            backRegions.push_back(Rect(Point(720,148),Point(837,401)));
-            backRegions.push_back(Rect(Point(155,189),Point(181,213)));
-            backRegions.push_back(Rect(Point(108,192),Point(215,250)));
-            //
-            foreRegions.push_back(Rect(Point(398,141),Point(418,161)));
-            foreRegions.push_back(Rect(Point(614,197),Point(625,231)));
-            foreRegions.push_back(Rect(Point(506,152),Point(520,165)));
-            foreRegions.push_back(Rect(Point(366,160),Point(381,178)));
-            foreRegions.push_back(Rect(Point(560,263),Point(576,288)));
-        }
-        pckcf->TrainClassifier(pathOnDisk,calibframe,backRegions,foreRegions,conflictRegions);
+        trackingRect.x -= 2*TRACK_RECT_DIM - trackingRect.width;
+        trackingRect.width = 2*TRACK_RECT_DIM;
+    }
+    if (trackingRect.height >= 2*TRACK_RECT_DIM)
+    {
+        trackingRect.height = 2*TRACK_RECT_DIM;
+    }
+    else
+    {
+        trackingRect.y -= 2*TRACK_RECT_DIM - trackingRect.height;
+        trackingRect.height = 2*TRACK_RECT_DIM;
     }
 }
 
@@ -123,7 +126,8 @@ Point2f PFilter::GetMaxFlowPoint(Rect trackingRect,GpuMat& gflowU,GpuMat& gflowV
 }
 
 Point2f PFilter::GetAvgForegroundFlowPoint(Rect trackingRect,Mat &ForeMask,GpuMat& gflowU,GpuMat& gflowV)
-{ 
+{
+    int validpts = 0;
     float cumFlowWeight = 0.;
     Point2f avgWeightedForeFP(0.,0.);
     Mat matU(gflowU), matV(gflowV); //download component gpumats to cpu
@@ -139,7 +143,8 @@ Point2f PFilter::GetAvgForegroundFlowPoint(Rect trackingRect,Mat &ForeMask,GpuMa
                 Point2f flowvector(ucomp,vcomp);
                 if (IsValidFlow(flowvector))
                 {
-                    float flowWeight = sqrt(flowvector.x * flowvector.x + flowvector.y * flowvector.y);
+                    validpts++;
+                    float flowWeight = 1.; //sqrt(flowvector.x * flowvector.x + flowvector.y * flowvector.y);
                     cumFlowWeight += flowWeight;
                     avgWeightedForeFP.x += (xcol + trackingRect.x)*flowWeight;
                     avgWeightedForeFP.y += (yrow + trackingRect.y)*flowWeight;                    
@@ -150,35 +155,9 @@ Point2f PFilter::GetAvgForegroundFlowPoint(Rect trackingRect,Mat &ForeMask,GpuMa
     if (cumFlowWeight == 0.) cumFlowWeight = 1.;
     avgWeightedForeFP.x /= cumFlowWeight;
     avgWeightedForeFP.y /= cumFlowWeight;
+    cout << "GetAvgFP... validpts=" << validpts << " cumFlowWeight=" << cumFlowWeight 
+         << " avgFP=" << avgWeightedForeFP << endl;
     return avgWeightedForeFP;
-}
-
-void PFilter::FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect)
-{
-    if (trackingRect.x < 0) trackingRect.x = 0;
-    if (trackingRect.y < 0) trackingRect.y = 0;
-    if (trackingRect.width < 0) trackingRect.width = 0;
-    if (trackingRect.height < 0) trackingRect.height = 0;
-    if (trackingRect.x+trackingRect.width > mframe.cols) trackingRect.width=mframe.cols-trackingRect.x;
-    if (trackingRect.y+trackingRect.height > mframe.rows) trackingRect.height=mframe.rows-trackingRect.y;
-    if (trackingRect.width >= 2*TRACK_RECT_DIM)
-    {
-        trackingRect.width = 2*TRACK_RECT_DIM;
-    }
-    else
-    {
-        trackingRect.x -= 2*TRACK_RECT_DIM - trackingRect.width;
-        trackingRect.width = 2*TRACK_RECT_DIM;
-    }
-    if (trackingRect.height >= 2*TRACK_RECT_DIM)
-    {
-        trackingRect.height = 2*TRACK_RECT_DIM;
-    }
-    else
-    {
-        trackingRect.y -= 2*TRACK_RECT_DIM - trackingRect.height;
-        trackingRect.height = 2*TRACK_RECT_DIM;
-    }
 }
 
 int PFilter::FindHeaviestParticle()
@@ -192,6 +171,31 @@ int PFilter::FindHeaviestParticle()
             heaviest = i;
         }
     return heaviest;
+}
+
+void PFilter::TrainSegmentationClassifier(const string &pathOnDisk,Mat &calibframe)
+{
+    if (PRETRAINED_SEGMENT_CLASSFR)
+        pckcf->LoadPretrainedModel(pathOnDisk);
+    else
+    {
+        vector<Rect> backRegions,foreRegions,conflictRegions;
+        if (FS_INPUT_VID_FILE == "/home/mit/Videos/IR-Clip-Short.mov")
+        {
+            //test-case video1 regions
+            backRegions.push_back(Rect(Point(528,96),Point(653,149)));
+            backRegions.push_back(Rect(Point(720,148),Point(837,401)));
+            backRegions.push_back(Rect(Point(155,189),Point(181,213)));
+            backRegions.push_back(Rect(Point(108,192),Point(215,250)));
+            //
+            foreRegions.push_back(Rect(Point(398,141),Point(418,161)));
+            foreRegions.push_back(Rect(Point(614,197),Point(625,231)));
+            foreRegions.push_back(Rect(Point(506,152),Point(520,165)));
+            foreRegions.push_back(Rect(Point(366,160),Point(381,178)));
+            foreRegions.push_back(Rect(Point(560,263),Point(576,288)));
+        }
+        pckcf->TrainClassifier(pathOnDisk,calibframe,backRegions,foreRegions,conflictRegions);
+    }
 }
 
 Rect PFilter::GetInitialHOGTrackingRect(Mat &trackFrame)
