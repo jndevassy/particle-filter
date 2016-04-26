@@ -28,9 +28,9 @@ PFilter::PFilter()
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
     PRETRAINED_SEGMENT_CLASSFR = true;
     FGND_CLASSFR_THRESH = 127;
-    TRACK_RECT_DIM = 50;
+    TRACK_RECT_DIM = 20;
     ObjPosition.x = -1.; ObjPosition.y = -1.;
-    MOTION_STD_DEV = 10.;
+    MOTION_STD_DEV = 4.;
     MAX_PARTICLES = 100;
     SLEEP_BTWN_FRAMES = 1;
     Particles = new Point3f[MAX_PARTICLES];
