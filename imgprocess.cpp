@@ -281,7 +281,7 @@ Point2f PFilter::MeasuredPosition(Mat &trackFrame,Rect trackingRect)
     measuredpos = GetAvgForegroundFlowPoint(trackingRect,MatMaskRef,gflowU,gflowV);
     //
     cout << "MeasuredPosition..." << measuredpos << endl;
-    circle(mdisplayframe,measuredpos,10,Scalar(0,255,0),3);
+    //circle(mdisplayframe,measuredpos,10,Scalar(0,255,0),3);
     imshow("maskout",MatMaskRef);
     //
     //shift current copies of data as the previous copy for next iteration
@@ -346,7 +346,7 @@ Point2f PFilter::UpdateObjPositionFromHeavyParticles()
         ObjPosition.y =  Particles[heaviest].y;
         cout << "UpdateObjPosition... heaviest weight=" << Particles[heaviest].z << " index=" << heaviest << endl;
         cout << "UpdateObjPosition... new ObjPosition=" << ObjPosition << endl;
-        circle(mdisplayframe,ObjPosition,10,Scalar(0,0,255),3);
+        //circle(mdisplayframe,ObjPosition,10,Scalar(0,0,255),3);
     }
 }
 
