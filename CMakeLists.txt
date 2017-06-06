@@ -4,5 +4,5 @@ project(pltrk)
 
 find_package(OpenCV REQUIRED)
 
-add_executable(pltrk main.cpp imgprocess.h imgprocess.cpp TSegment.h TSegment.cpp)
+add_executable(pltrk main.cpp imgprocess.h imgprocess.cpp)
 target_link_libraries(pltrk ${OpenCV_LIBS})

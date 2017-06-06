@@ -49,16 +49,17 @@ public:
     Rect GetTrackingRectFromUpdatedObjPosition(Mat &trackFrame);
     void InitializeParticlesAndObjPosition(Rect trackingRect);
     void ForwardPredictParticles();
-    Point2f MeasuredPosition(Mat &trackFrame,Rect trackingRect);
+    Point2f MeasuredPosition(int framenum,Mat &trackFrame,Rect trackingRect);
     float WeighParticlesByMeasuredPosition(Point2f measuredPos);
     void ResampleParticlesByWeight(float weightsum);
     Point2f UpdateObjPositionFromHeavyParticles();
     int Run(void);
 private:
-    Mat mdisplayframe,mframe,mgray,mprev;
-    vector<Point2f> flowPoints[2];
+    Mat mframe,mgray,mprev,mdiff,mdiffprev;
+    Mat mdisplayframe;
+    Ptr<cv::DenseOpticalFlow> dof;
     void FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect);
-    Point2f GetAvgFlowPoint(Rect trackingRect,vector<Point2f> &trackedPoints);
+    Point2f GetFlowPoint(Rect trackingRect,Mat &compositeFlow);
     int FindHeaviestParticle();
 };
 
