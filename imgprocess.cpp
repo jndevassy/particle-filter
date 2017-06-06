@@ -31,7 +31,7 @@ PFilter::PFilter()
     ObjPosition.x = -1.; ObjPosition.y = -1.;
     MOTION_STD_DEV = 4.;
     MAX_PARTICLES = 100;
-    SLEEP_BTWN_FRAMES = 100;
+    SLEEP_BTWN_FRAMES = 1;
     Particles = new Point3f[MAX_PARTICLES];
     dof = createOptFlow_DualTVL1();
 }
@@ -226,8 +226,6 @@ Point2f PFilter::MeasuredPosition(int framenum,Mat &trackFrame,Rect trackingRect
     Mat crop_mgray = mgray(trackingRect);
     if (framenum == 0)
     {
-        goodFeaturesToTrack(crop_mgray,flowPoints[0],TRK_MAX_COUNT,0.01,1,Mat(),3,0,0.04);
-        cornerSubPix(crop_mgray,flowPoints[0],subPixWinSize,Size(-1,-1),termcrit);
         goodFeaturesToTrack(crop_mgray,flowPoints[1],TRK_MAX_COUNT,0.01,1,Mat(),3,0,0.04);
         cornerSubPix(crop_mgray,flowPoints[1],subPixWinSize,Size(-1,-1),termcrit);
     }
@@ -245,7 +243,7 @@ Point2f PFilter::MeasuredPosition(int framenum,Mat &trackFrame,Rect trackingRect
             circle(mdisplayframe,adj,3,Scalar(0,255,255),-1,8);
         }
         flowPoints[1].resize(k);
-    }
+    }    
     //DENSE:
     Mat compositeFlow;
     Mat crop_mdiffprev = mdiffprev(trackingRect);
