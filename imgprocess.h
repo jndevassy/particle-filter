@@ -57,9 +57,11 @@ public:
 private:
     Mat mframe,mgray,mprev,mdiff,mdiffprev;
     Mat mdisplayframe;
+    vector<Point2f> flowPoints[2];
     Ptr<cv::DenseOpticalFlow> dof;
     void FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect);
-    Point2f GetFlowPoint(Rect trackingRect,Mat &compositeFlow);
+    Point2f GetSparseFlowPoint(Rect trackingRect,vector<Point2f> &trackedPoints);
+    Point2f GetDenseFlowPoint (Rect trackingRect,Mat &compositeFlow);
     int FindHeaviestParticle();
 };
 
