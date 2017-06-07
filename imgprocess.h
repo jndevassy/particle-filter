@@ -36,6 +36,7 @@ class PFilter
 public:
     const char *PATH_ON_DISK;
     const char *FS_INPUT_VID_FILE;
+    bool USE_DENSE;
     int FEATURE_MAX_COUNT;
     int TRACK_RECT_DIM;
     Point2f ObjPosition;
@@ -55,8 +56,10 @@ public:
     Point2f UpdateObjPositionFromHeavyParticles();
     int Run(void);
 private:
-    Mat mframe,mgray,mprev,mdiff,mdiffprev;
-    Mat mdisplayframe;
+    Mat mframe,mdisplayframe;
+    Mat mgray,mprev,mdiff,mdiffprev;
+    Mat crop_mgray,crop_mprev,crop_mdiff,crop_mdiffprev;
+    Mat compositeFlow;
     vector<Point2f> flowPoints[2];
     Ptr<cv::DenseOpticalFlow> dof;
     void FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect);

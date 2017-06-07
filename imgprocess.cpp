@@ -26,6 +26,7 @@ PFilter::PFilter()
 {
     PATH_ON_DISK = "/home/mit/projects/pltrk";
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
+    USE_DENSE = true;
     FEATURE_MAX_COUNT = 15;
     TRACK_RECT_DIM = 20;
     ObjPosition.x = -1.; ObjPosition.y = -1.;
@@ -39,6 +40,20 @@ PFilter::PFilter()
 PFilter::~PFilter()
 {
     delete [] Particles;
+}
+
+void PFilter::InitializeParticlesAndObjPosition(Rect trackingRect)
+{
+    //init object position
+    ObjPosition = Point2f(trackingRect.x + trackingRect.width/2.,trackingRect.y + trackingRect.height/2.);
+    cout << "InitializeParticlesAndObjPosition... ObjPosition=" << ObjPosition << endl;
+    //init particles using object position    
+    for (int i = 0;i < MAX_PARTICLES;++i)
+    {
+        Particles[i].x = ObjPosition.x; 
+        Particles[i].y = ObjPosition.y;
+        Particles[i].z = 1./MAX_PARTICLES; //weight
+    }    
 }
 
 void PFilter::FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect)
@@ -69,83 +84,6 @@ void PFilter::FixTrackRectangleBounds(Mat &mframe,Rect &trackingRect)
     }
 }
 
-Point2f PFilter::GetSparseFlowPoint(Rect trackingRect,vector<Point2f> &trackedPoints)
-{
-    int numpoints = 0;
-    Point2f flowpoint(0.,0.);
-    for (size_t i = 0; i < trackedPoints.size(); i++)
-    {
-        if (IsValidFlow(flowpoint))
-        {
-            numpoints++;
-            flowpoint.x += (trackedPoints[i].x + trackingRect.x);
-            flowpoint.y += (trackedPoints[i].y + trackingRect.y);
-        }
-    }
-    if (numpoints == 0) numpoints = 1;
-    flowpoint.x = flowpoint.x/numpoints;
-    flowpoint.y = flowpoint.y/numpoints;
-    //flowpoint.x = (trackedPoints[0].x + trackingRect.x);
-    //flowpoint.y = (trackedPoints[0].y + trackingRect.y);  
-    cout << "GetSparseFlowPoint..." << flowpoint << endl;
-    return flowpoint;
-}
-
-Point2f PFilter::GetDenseFlowPoint(Rect trackingRect,Mat &compositeFlow)
-{
-    int validpts = 0;
-    float cumWeight = 0.;
-    Point2f flowpoint(0.,0.);
-    Mat flows[2];
-    cv::split(compositeFlow,flows);
-    for (int yrow = 3; yrow < compositeFlow.rows-3; ++yrow)
-    {
-        for (int xcol = 3; xcol < compositeFlow.cols-3; ++xcol)
-        {
-            float ucomp = flows[0].at<float>(yrow,xcol);
-            float vcomp = flows[1].at<float>(yrow,xcol);
-            Point2f flowvector(ucomp,vcomp);
-            if (IsValidFlow(flowvector))
-            {
-                float flowWeight = sqrt(flowvector.x * flowvector.x + flowvector.y * flowvector.y);
-                if (flowWeight > 0.)
-                {
-                    validpts++;
-                    float weight = 1.; //flowWeight;
-                    cumWeight += weight;
-                    flowpoint.x += (xcol + trackingRect.x)*weight;
-                    flowpoint.y += (yrow + trackingRect.y)*weight;
-                }
-            }
-        }
-    }
-    if (validpts == 0) 
-    { 
-        flowpoint.x = trackingRect.x + trackingRect.width/2.;
-        flowpoint.y = trackingRect.y + trackingRect.height/2.;
-    }
-    else
-    {
-        flowpoint.x /= cumWeight;
-        flowpoint.y /= cumWeight;
-    }
-    cout << "GetSparseFlowPoint... cumWeight=" << cumWeight << " flowpoint=" << flowpoint << endl;
-    return flowpoint;
-}
-
-int PFilter::FindHeaviestParticle()
-{
-    float maxweight = 0.;
-    int heaviest = -1;
-    for (int i = 0;i < MAX_PARTICLES;++i)
-        if (Particles[i].z >= maxweight)
-        {
-            maxweight = Particles[i].z; 
-            heaviest = i;
-        }
-    return heaviest;
-}
-
 Rect PFilter::GetInitialHOGTrackingRect(Mat &trackFrame)
 {
     //HOGDescriptor method
@@ -159,6 +97,10 @@ Rect PFilter::GetInitialHOGTrackingRect(Mat &trackFrame)
         rcandidate = found[i];
         break;
     }
+    rcandidate.x = 375-20;
+    rcandidate.width = 40;
+    rcandidate.y = 173-20;
+    rcandidate.height = 40;
     FixTrackRectangleBounds(trackFrame,rcandidate);
     cout << "GetInitialTrackingRect... tracking rect=" << rcandidate << endl;
     rectangle(mdisplayframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),2);
@@ -178,20 +120,6 @@ Rect PFilter::GetTrackingRectFromUpdatedObjPosition(Mat &trackFrame)
     return rcandidate;
 }
 
-void PFilter::InitializeParticlesAndObjPosition(Rect trackingRect)
-{
-    //init object position
-    ObjPosition = Point2f(trackingRect.x + trackingRect.width/2.,trackingRect.y + trackingRect.height/2.);
-    cout << "InitializeParticlesAndObjPosition... ObjPosition=" << ObjPosition << endl;
-    //init particles using object position    
-    for (int i = 0;i < MAX_PARTICLES;++i)
-    {
-        Particles[i].x = ObjPosition.x; 
-        Particles[i].y = ObjPosition.y;
-        Particles[i].z = 1./MAX_PARTICLES; //weight
-    }    
-}
-
 void PFilter::ForwardPredictParticles()
 {
     //move particles forward from where they are now
@@ -207,56 +135,114 @@ void PFilter::ForwardPredictParticles()
     }
 }
 
+Point2f PFilter::GetSparseFlowPoint(Rect trackingRect,vector<Point2f> &trackedPoints)
+{
+    int numpoints = 0;
+    Point2f flowpoint(0.,0.);
+    for (size_t i = 0; i < trackedPoints.size(); i++)
+    {
+        if (IsValidFlow(flowpoint))
+        {
+            numpoints++;
+            flowpoint.x += (trackedPoints[i].x + trackingRect.x);
+            flowpoint.y += (trackedPoints[i].y + trackingRect.y);
+        }
+    }
+    if (numpoints == 0) numpoints = 1;
+    flowpoint.x = flowpoint.x/numpoints;
+    flowpoint.y = flowpoint.y/numpoints;
+    cout << "GetSparseFlowPoint..." << flowpoint << endl;
+    return flowpoint;
+}
+
+Point2f PFilter::GetDenseFlowPoint(Rect trackingRect,Mat &compositeFlow)
+{
+    int validpts = 0;
+    float cumWeight = 0.;
+    float maxWeight = 0.;
+    Point2f flowpoint(0.,0.);
+    Mat flows[2];
+    cv::split(compositeFlow,flows);
+    for (int yrow = 3; yrow < compositeFlow.rows-3; ++yrow)
+    {
+        for (int xcol = 3; xcol < compositeFlow.cols-3; ++xcol)
+        {
+            float ucomp = flows[0].at<float>(yrow,xcol);
+            float vcomp = flows[1].at<float>(yrow,xcol);
+            Point2f flowvector(ucomp,vcomp);
+            if (IsValidFlow(flowvector))
+            {
+                float flowWeight = sqrt(flowvector.x * flowvector.x + flowvector.y * flowvector.y);
+                if (flowWeight > maxWeight) 
+                {
+                    maxWeight = flowWeight;
+                    flowpoint = Point2f(xcol + trackingRect.x,yrow + trackingRect.y);
+                }
+            }
+        }
+    }
+    if (maxWeight == 0.) 
+    { 
+        flowpoint.x = trackingRect.x + trackingRect.width/2.;
+        flowpoint.y = trackingRect.y + trackingRect.height/2.;
+    }
+    cout << "GetSparseFlowPoint... cumWeight=" << cumWeight << " flowpoint=" << flowpoint << endl;
+    return flowpoint;
+}
+
 Point2f PFilter::MeasuredPosition(int framenum,Mat &trackFrame,Rect trackingRect)
 {
-    const int TRK_MAX_COUNT = 15;
-    Size winSize(3,3);
-    Size subPixWinSize(1,1);
-    cv::TermCriteria termcrit(cv::TermCriteria::COUNT | cv::TermCriteria::EPS,20,0.03);
-    //
+    Point2f measuredPos;
     cv::cvtColor(mframe,mgray,cv::COLOR_BGR2GRAY);
     if (framenum == 0) mgray.copyTo(mprev);
     cv::subtract(mprev,mgray,mdiff);
-    Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
-    cv::morphologyEx(mdiff,mdiff,MORPH_OPEN,deKernel);
+    //Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
+    //cv::morphologyEx(mdiff,mdiff,MORPH_OPEN,deKernel);
     if (framenum == 0) mdiff.copyTo(mdiffprev);
     //find opt flow components
-    //SPARSE:
-    Mat crop_mprev = mprev(trackingRect);
-    Mat crop_mgray = mgray(trackingRect);
-    if (framenum == 0)
+    if (!USE_DENSE)
     {
-        goodFeaturesToTrack(crop_mgray,flowPoints[1],TRK_MAX_COUNT,0.01,1,Mat(),3,0,0.04);
-        cornerSubPix(crop_mgray,flowPoints[1],subPixWinSize,Size(-1,-1),termcrit);
-    }
-    if(!flowPoints[0].empty())
-    {
-        vector<uchar> status;
-        vector<float> err;
-        calcOpticalFlowPyrLK(crop_mprev,crop_mgray,flowPoints[0],flowPoints[1],status,err,winSize,3,termcrit,0,0.001);
-        size_t i, k;
-        for(i = k = 0; i < flowPoints[1].size(); i++)
+        //SPARSE:
+        const int TRK_MAX_COUNT = 15;
+        Size winSize(3,3);
+        Size subPixWinSize(1,1);
+        cv::TermCriteria termcrit(cv::TermCriteria::COUNT | cv::TermCriteria::EPS,20,0.03);
+        crop_mprev = mprev(trackingRect);
+        crop_mgray = mgray(trackingRect);
+        if (framenum == 0)
         {
-            if(!status[i]) continue;
-            flowPoints[1][k++] = flowPoints[1][i];
-            Point2f adj(flowPoints[1][i].x + trackingRect.x,flowPoints[1][i].y + trackingRect.y);
-            circle(mdisplayframe,adj,3,Scalar(0,255,255),-1,8);
+            goodFeaturesToTrack(crop_mgray,flowPoints[1],TRK_MAX_COUNT,0.01,1,Mat(),3,0,0.04);
+            cornerSubPix(crop_mgray,flowPoints[1],subPixWinSize,Size(-1,-1),termcrit);
         }
-        flowPoints[1].resize(k);
-    }    
-    //DENSE:
-    Mat compositeFlow;
-    Mat crop_mdiffprev = mdiffprev(trackingRect);
-    Mat crop_mdiff     =     mdiff(trackingRect);
-    dof->calc(crop_mdiffprev,crop_mdiff,compositeFlow);
-    //
-    //SPARSE or DENSE:
-    //Point2f measuredPos = GetDenseFlowPoint(trackingRect,compositeFlow);
-    Point2f measuredPos = GetSparseFlowPoint(trackingRect,flowPoints[1]);
+        if(!flowPoints[0].empty())
+        {
+            vector<uchar> status;
+            vector<float> err;
+            calcOpticalFlowPyrLK(crop_mprev,crop_mgray,flowPoints[0],flowPoints[1],status,err,winSize,3,termcrit,0,0.001);
+            size_t i, k;
+            for(i = k = 0; i < flowPoints[1].size(); i++)
+            {
+                if(!status[i]) continue;
+                flowPoints[1][k++] = flowPoints[1][i];
+                Point2f adj(flowPoints[1][i].x + trackingRect.x,flowPoints[1][i].y + trackingRect.y);
+                circle(mdisplayframe,adj,3,Scalar(0,255,255),-1,8);
+            }
+            flowPoints[1].resize(k);
+            measuredPos = GetSparseFlowPoint(trackingRect,flowPoints[1]);
+        }
+        std::swap(flowPoints[1],flowPoints[0]);
+    }
+    else
+    {
+        //DENSE:
+        crop_mdiffprev = mdiffprev(trackingRect);
+        crop_mdiff     =     mdiff(trackingRect);
+        dof->calc(crop_mdiffprev,crop_mdiff,compositeFlow);
+        measuredPos = GetDenseFlowPoint(trackingRect,compositeFlow);
+    }
     cout << "MeasuredPosition..." << measuredPos << endl;
     circle(mdisplayframe,measuredPos,10,Scalar(0,255,0),3);
     //
-    std::swap(flowPoints[1],flowPoints[0]);
     mgray.copyTo(mprev);
     mdiff.copyTo(mdiffprev);
     return measuredPos;
@@ -307,6 +293,19 @@ void PFilter::ResampleParticlesByWeight(float weightsum)
     Particles = newParticleSet;    
 }
 
+int PFilter::FindHeaviestParticle()
+{
+    float maxweight = 0.;
+    int heaviest = -1;
+    for (int i = 0;i < MAX_PARTICLES;++i)
+        if (Particles[i].z >= maxweight)
+        {
+            maxweight = Particles[i].z; 
+            heaviest = i;
+        }
+    return heaviest;
+}
+
 Point2f PFilter::UpdateObjPositionFromHeavyParticles()
 {
     //use heaviest particle as new object position
@@ -327,7 +326,9 @@ int PFilter::Run()
     VideoCapture cap;
     Size framesize = Size((int)cap.get(CAP_PROP_FRAME_WIDTH),
                           (int)cap.get(CAP_PROP_FRAME_HEIGHT));
+    namedWindow("Diagnostics",CV_WINDOW_AUTOSIZE);    
     namedWindow("Results",CV_WINDOW_AUTOSIZE);
+    setMouseCallback("Results",MouseClickCallback,NULL);
     cap.open(FS_INPUT_VID_FILE);
     int framenum = 0;
     while (1)
@@ -356,7 +357,8 @@ int PFilter::Run()
         UpdateObjPositionFromHeavyParticles();
         //
         //display
-        imshow("Results",mdisplayframe);       
+        imshow("Results",mdisplayframe);
+        imshow("Diagnostics",crop_mdiff);
         framenum++;
         char c = cvWaitKey(SLEEP_BTWN_FRAMES);
         if (c == 27) break;
