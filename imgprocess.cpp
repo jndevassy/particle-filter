@@ -27,6 +27,7 @@ PFilter::PFilter()
     PATH_ON_DISK = "/home/mit/projects/pltrk";
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
     USE_DENSE = true;
+    DISPLAY_PARTICLES = false;
     TRACK_RECT_DIM = 20;
     ObjPosition.x = -1.; ObjPosition.y = -1.;
     MOTION_STD_DEV = 4.;
@@ -130,7 +131,8 @@ void PFilter::ForwardPredictParticles()
         Particles[i].x += normDist(randgen); 
         Particles[i].y += normDist(randgen);
         Particles[i].z = 1./MAX_PARTICLES; //weight
-        circle(mdisplayframe,Point2f(Particles[i].x,Particles[i].y),2,Scalar(255,0,0),2);
+        if (DISPLAY_PARTICLES) 
+            circle(mdisplayframe,Point2f(Particles[i].x,Particles[i].y),2,Scalar(255,0,0),2);
     }
 }
 
@@ -220,7 +222,8 @@ Point2f PFilter::MeasuredPosition(int framenum,Mat &trackFrame,Rect trackingRect
                 if(!status[i]) continue;
                 flowPoints[1][k++] = flowPoints[1][i];
                 Point2f adj(flowPoints[1][i].x + trackingRect.x,flowPoints[1][i].y + trackingRect.y);
-                circle(mdisplayframe,adj,3,Scalar(0,255,255),-1,8);
+                if (DISPLAY_PARTICLES) 
+                    circle(mdisplayframe,adj,3,Scalar(0,255,255),-1,8);
             }
             flowPoints[1].resize(k);
             measuredPos = GetSparseFlowPoint(trackingRect,flowPoints[1]);
@@ -278,7 +281,8 @@ void PFilter::ResampleParticlesByWeight(float weightsum)
                 newParticleSet[i].x = Particles[samplefinder].x;
                 newParticleSet[i].y = Particles[samplefinder].y;
                 newParticleSet[i].z = Particles[samplefinder].z;
-                circle(mdisplayframe,Point2f(newParticleSet[i].x,newParticleSet[i].y),1,Scalar(0,0,255),1);
+                if (DISPLAY_PARTICLES) 
+                    circle(mdisplayframe,Point2f(newParticleSet[i].x,newParticleSet[i].y),1,Scalar(0,0,255),1);
                 break;
             }
         }

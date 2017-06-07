@@ -37,6 +37,7 @@ public:
     const char *PATH_ON_DISK;
     const char *FS_INPUT_VID_FILE;
     bool USE_DENSE;
+    bool DISPLAY_PARTICLES;
     int TRACK_RECT_DIM;
     Point2f ObjPosition;
     float MOTION_STD_DEV;
