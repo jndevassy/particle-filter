@@ -27,7 +27,6 @@ PFilter::PFilter()
     PATH_ON_DISK = "/home/mit/projects/pltrk";
     FS_INPUT_VID_FILE = "/home/mit/Videos/IR-Clip-Short.mov";
     USE_DENSE = true;
-    FEATURE_MAX_COUNT = 15;
     TRACK_RECT_DIM = 20;
     ObjPosition.x = -1.; ObjPosition.y = -1.;
     MOTION_STD_DEV = 4.;
@@ -97,10 +96,10 @@ Rect PFilter::GetInitialHOGTrackingRect(Mat &trackFrame)
         rcandidate = found[i];
         break;
     }
-    rcandidate.x = 375-20;
+    /*rcandidate.x = 375-20;
     rcandidate.width = 40;
     rcandidate.y = 173-20;
-    rcandidate.height = 40;
+    rcandidate.height = 40;*/
     FixTrackRectangleBounds(trackFrame,rcandidate);
     cout << "GetInitialTrackingRect... tracking rect=" << rcandidate << endl;
     rectangle(mdisplayframe,rcandidate.tl(),rcandidate.br(),cv::Scalar(0,255,0),2);
@@ -157,8 +156,6 @@ Point2f PFilter::GetSparseFlowPoint(Rect trackingRect,vector<Point2f> &trackedPo
 
 Point2f PFilter::GetDenseFlowPoint(Rect trackingRect,Mat &compositeFlow)
 {
-    int validpts = 0;
-    float cumWeight = 0.;
     float maxWeight = 0.;
     Point2f flowpoint(0.,0.);
     Mat flows[2];
@@ -186,7 +183,7 @@ Point2f PFilter::GetDenseFlowPoint(Rect trackingRect,Mat &compositeFlow)
         flowpoint.x = trackingRect.x + trackingRect.width/2.;
         flowpoint.y = trackingRect.y + trackingRect.height/2.;
     }
-    cout << "GetSparseFlowPoint... cumWeight=" << cumWeight << " flowpoint=" << flowpoint << endl;
+    cout << "GetDenseFlowPoint... maxWeight=" << maxWeight << " flowpoint=" << flowpoint << endl;
     return flowpoint;
 }
 
@@ -196,8 +193,6 @@ Point2f PFilter::MeasuredPosition(int framenum,Mat &trackFrame,Rect trackingRect
     cv::cvtColor(mframe,mgray,cv::COLOR_BGR2GRAY);
     if (framenum == 0) mgray.copyTo(mprev);
     cv::subtract(mprev,mgray,mdiff);
-    //Mat deKernel = getStructuringElement(MORPH_RECT,Size(5,5));
-    //cv::morphologyEx(mdiff,mdiff,MORPH_OPEN,deKernel);
     if (framenum == 0) mdiff.copyTo(mdiffprev);
     //find opt flow components
     if (!USE_DENSE)
@@ -241,7 +236,7 @@ Point2f PFilter::MeasuredPosition(int framenum,Mat &trackFrame,Rect trackingRect
         measuredPos = GetDenseFlowPoint(trackingRect,compositeFlow);
     }
     cout << "MeasuredPosition..." << measuredPos << endl;
-    circle(mdisplayframe,measuredPos,10,Scalar(0,255,0),3);
+    //circle(mdisplayframe,measuredPos,10,Scalar(0,255,0),3);
     //
     mgray.copyTo(mprev);
     mdiff.copyTo(mdiffprev);
@@ -357,8 +352,8 @@ int PFilter::Run()
         UpdateObjPositionFromHeavyParticles();
         //
         //display
-        imshow("Results",mdisplayframe);
         imshow("Diagnostics",crop_mdiff);
+        imshow("Results",mdisplayframe);
         framenum++;
         char c = cvWaitKey(SLEEP_BTWN_FRAMES);
         if (c == 27) break;
